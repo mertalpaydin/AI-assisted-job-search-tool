@@ -713,6 +713,24 @@ class ExternalDatabaseManager:
                 values,
             )
 
+    def get_match_inputs(self) -> list[dict[str, Any]]:
+        """id, company, title and current match of every accepted posting."""
+        with self._cursor() as cur:
+            cur.execute(
+                "SELECT id, company_name, title, matched_linkedin_job_id FROM external_jobs "
+                "WHERE prefilter_status = 'accepted'"
+            )
+            return [dict(r) for r in cur.fetchall()]
+
+    def set_match(self, job_id: int, match: dict[str, Any] | None) -> None:
+        """Overwrite the LinkedIn match columns; None clears them."""
+        match = match or {}
+        with self._cursor() as cur:
+            cur.execute(
+                f"UPDATE external_jobs SET {', '.join(f'{f} = ?' for f in _MATCH_FIELDS)} WHERE id = ?",
+                [match.get(f) for f in _MATCH_FIELDS] + [job_id],
+            )
+
     def update_user_notes(self, job_id: int, notes: str | None) -> None:
         """Update or clear user notes / custom instructions for an external job."""
         with self._cursor() as cur:

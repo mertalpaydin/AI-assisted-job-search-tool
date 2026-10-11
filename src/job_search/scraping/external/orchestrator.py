@@ -118,20 +118,7 @@ class ExternalSearchOrchestrator:
             if progress_callback:
                 progress_callback(msg)
 
-        snap_mgr = None
-        if getattr(self.config, "backup", None) and self.config.backup.enabled:
-            from job_search.core.backup import SnapshotManager
-            try:
-                snap_mgr = SnapshotManager(
-                    self.ext_db.path,
-                    directory=self.config.backup.dir,
-                    keep=self.config.backup.keep,
-                    tier_hours=tuple(self.config.backup.tier_hours),
-                    offsite=self.config.backup.offsite_path or None,
-                )
-                snap_mgr.take(reason="external_search")
-            except Exception as e:
-                logger.warning("Could not snapshot external database before search: {}", e)
+        snap_mgr = self._snapshot("external_search")
 
         log_msg(f"Starting external search with {len(selected_providers)} providers for {len(keywords)} keywords in '{location}'")
 
@@ -183,6 +170,42 @@ class ExternalSearchOrchestrator:
             except Exception as e:
                 logger.warning("Could not snapshot external database after search: {}", e)
 
+        return stats
+
+    def _snapshot(self, reason: str) -> Any:
+        """Snapshot external_jobs.db before a write-heavy run; returns the manager or None."""
+        if not (getattr(self.config, "backup", None) and self.config.backup.enabled):
+            return None
+        from job_search.core.backup import SnapshotManager
+        try:
+            snap_mgr = SnapshotManager(
+                self.ext_db.path,
+                directory=self.config.backup.dir,
+                keep=self.config.backup.keep,
+                tier_hours=tuple(self.config.backup.tier_hours),
+                offsite=self.config.backup.offsite_path or None,
+            )
+            snap_mgr.take(reason=reason)
+            return snap_mgr
+        except Exception as e:
+            logger.warning("Could not snapshot external database before {}: {}", reason, e)
+            return None
+
+    def rematch_all(self) -> dict[str, int]:
+        """Re-run LinkedIn matching on every stored accepted posting, so matcher
+        changes apply to existing rows, not only to newly scraped ones."""
+        self._snapshot("external_rematch")
+        stats = {"checked": 0, "matched": 0, "added": 0, "removed": 0, "changed": 0}
+        for row in self.ext_db.get_match_inputs():
+            match = self.matcher.find_match(row["company_name"], row["title"])
+            new_id = match["matched_linkedin_job_id"] if match else None
+            old_id = row["matched_linkedin_job_id"]
+            stats["checked"] += 1
+            stats["matched"] += new_id is not None
+            if new_id != old_id:
+                stats["added" if old_id is None else "removed" if new_id is None else "changed"] += 1
+            self.ext_db.set_match(row["id"], match)
+        logger.info("External re-match finished: {}", stats)
         return stats
 
     def _process_job(self, job_dict: dict[str, Any], stats: dict[str, Any]) -> None:

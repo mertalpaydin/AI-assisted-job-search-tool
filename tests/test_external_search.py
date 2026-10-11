@@ -400,6 +400,7 @@ def test_external_runner_web_routes(tmp_path: Path):
 def _make_orchestrator(tmp_path: Path, provider: BaseProvider, li_db: Path | None = None) -> ExternalSearchOrchestrator:
     ext_db = ExternalDatabaseManager(db_path=tmp_path / "ext.db")
     orch = ExternalSearchOrchestrator(config=load_config("config/config.yaml"), external_db=ext_db)
+    orch.config.backup.enabled = False  # keep test snapshots out of data/backups
     orch.blocked_companies = frozenset()
     orch.matcher = LinkedInMatcher(db_path=li_db or tmp_path / "missing_li.db")
     orch.providers = {provider.name: provider}
@@ -519,6 +520,86 @@ def test_matcher_rejects_short_and_substring_companies(tmp_path: Path):
     assert matcher.find_match("SAP", "Data Scientist") is None
     assert matcher.find_match("GmbH", "Data Scientist") is None
     assert matcher.find_match("Sapient GmbH", "Data Scientist")["matched_linkedin_job_id"] == 1
+
+
+def _li_db(tmp_path: Path, rows: list[tuple[int, str, str]]) -> Path:
+    db_path = tmp_path / "li.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("CREATE TABLE jobs (job_id INTEGER PRIMARY KEY, title TEXT, company_name TEXT, "
+                 "application_status TEXT, is_selected INTEGER, cv_match_score REAL)")
+    conn.executemany("INSERT INTO jobs VALUES (?, ?, ?, 'pending', NULL, NULL)", rows)
+    # Unrelated employers so word rarity (IDF) resembles a real corpus.
+    conn.executemany("INSERT INTO jobs VALUES (?, 'Analyst', ?, 'pending', NULL, NULL)",
+                     [(1000 + i, f"Filler{i} Business Solutions Global") for i in range(20)])
+    conn.commit()
+    conn.close()
+    return db_path
+
+
+def test_matcher_finds_company_variants_and_short_names(tmp_path: Path):
+    matcher = LinkedInMatcher(db_path=_li_db(tmp_path, [
+        (1, "Data Analyst", "Accenture"),
+        (2, "Senior Applied AI Engineer (all genders)", "Accenture DACH"),
+        (3, "Senior Consultant AI Specialist", "EY"),
+        (4, "NPM Purchasing - Strategic Category Buyer", "Continental Industry"),
+    ]))
+
+    # The exact name "accenture" exists but the identical title is under a variant.
+    assert matcher.find_match("Accenture", "Senior Applied AI Engineer (all genders)")[
+        "matched_linkedin_job_id"] == 2
+    assert matcher.find_match("EY Consulting GmbH", "Senior Consultant AI Specialist")[
+        "matched_linkedin_job_id"] == 3
+    assert matcher.find_match("Continental Group Sector ContiTech", "NPM Purchasing - Strategic Category Buyer")[
+        "matched_linkedin_job_id"] == 4
+
+
+def test_matcher_title_containment(tmp_path: Path):
+    matcher = LinkedInMatcher(db_path=_li_db(tmp_path, [
+        (1, "Consultant GenAI & Agentic AI (m/w/d) in Frankfurt (Main)", "Deloitte"),
+        (2, "Head of Recruiting (m/w/d) in Frankfurt (Main)", "Deloitte"),
+        (3, "AI Tech Consultant (all genders) - BCG Platinion", "BCG Platinion"),
+        (4, "Senior Financial Analyst", "Abbott"),
+        (5, "Sales Manager", "Adastra"),
+        (6, "(Senior) Manager (m/f/d) M&A", "Heraeus"),
+        (7, "Senior Project Engineer", "IPS-Integrated Project Services"),
+    ]))
+
+    # Location / company suffixes on the same role still match.
+    assert matcher.find_match("Deloitte", "Consultant GenAI & Agentic AI (m/w/d)")["matched_linkedin_job_id"] == 1
+    assert matcher.find_match("Deloitte", "Head of Recruiting (m/w/d)")["matched_linkedin_job_id"] == 2
+    assert matcher.find_match("BCG Platinion", "AI Tech Consultant (all genders)")["matched_linkedin_job_id"] == 3
+    # Seniority differences, generic two-word titles, "M&A" and company words inside titles do not.
+    assert matcher.find_match("Abbott", "Financial Analyst") is None
+    assert matcher.find_match("Adastra", "Sales Manager – AI Data Management & Digital Transformation") is None
+    assert matcher.find_match("Heraeus", "Strategic Growth & Technology Ventures Senior Manager") is None
+    assert matcher.find_match("IPS-Integrated Project Services", "Senior Electrical Engineer") is None
+
+
+def test_matcher_rejects_lookalike_companies(tmp_path: Path):
+    matcher = LinkedInMatcher(db_path=_li_db(tmp_path, [
+        (1, "Senior Software Engineer (f/m/d)", "Awin Global"),
+        (2, "Senior Sales Engineer", "Executas HR and Business Solutions"),
+    ]))
+
+    assert matcher.find_match("TechBiz Global GmbH", "Senior Software Engineer (f/m/d)") is None
+    assert matcher.find_match("cbs Corporate Business Solutions", "Senior Sales Engineer") is None
+
+
+def test_rematch_all_updates_stored_rows(tmp_path: Path):
+    li_db = _li_db(tmp_path, [(1, "Data Engineer", "Acme Analytics")])
+    orch = _make_orchestrator(tmp_path, DummyWorkingProvider(), li_db=li_db)
+    keep_id, _ = orch.ext_db.upsert_job({"source": "x", "external_id": "1", "title": "Data Engineer",
+                                         "company_name": "Acme Analytics"})
+    stale_id, _ = orch.ext_db.upsert_job({"source": "x", "external_id": "2", "title": "Cook",
+                                          "company_name": "Other Co", "matched_linkedin_job_id": 1,
+                                          "matched_similarity": 0.7})
+
+    stats = orch.rematch_all()
+
+    assert stats == {"checked": 2, "matched": 1, "added": 1, "removed": 1, "changed": 0}
+    assert orch.ext_db.get_job(keep_id)["matched_linkedin_job_id"] == 1
+    assert orch.ext_db.get_job(stale_id)["matched_linkedin_job_id"] is None
+    assert orch.ext_db.get_job(stale_id)["matched_similarity"] is None
 
 
 def test_language_backfill_runs_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

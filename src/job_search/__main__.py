@@ -971,6 +971,21 @@ def external_search(
     click.echo("=" * 45)
 
 
+@main.command("external-rematch")
+@click.option("--config", default="config/config.yaml", show_default=True, help="Path to config file")
+def external_rematch(config: str) -> None:
+    """Re-run LinkedIn matching on all stored external jobs (after matcher changes)."""
+    cfg = load_config(config)
+    setup_logging(level=cfg.logging.level, log_file=cfg.logging.file)
+    from job_search.scraping.external.orchestrator import ExternalSearchOrchestrator
+
+    stats = ExternalSearchOrchestrator(config=cfg).rematch_all()
+    click.echo(
+        f"Checked {stats['checked']} | matched {stats['matched']} | added {stats['added']} | "
+        f"removed {stats['removed']} | changed {stats['changed']}"
+    )
+
+
 # ---------------------------------------------------------------------------
 # skills — open-vocabulary skill extraction & indexing
 # ---------------------------------------------------------------------------
