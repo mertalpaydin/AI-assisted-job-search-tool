@@ -110,6 +110,14 @@ def generate_external_cover_letter(
     model_name = cfg.cover_letter.model
     logger.info("Generating cover letter for external job #{} ('{}') with model {}...", job_dict.get("id"), job_dict.get("title"), model_name)
 
+    # The prompt asks the model to research the company via Google Search; without
+    # the tool attached it intermittently emits a tool call anyway and returns no
+    # text (finish_reason=MALFORMED_FUNCTION_CALL).
+    tools = (
+        [genai_types.Tool(google_search=genai_types.GoogleSearch())]
+        if cfg.cover_letter.use_search_grounding
+        else None
+    )
     response = client.models.generate_content(
         model=model_name,
         contents=user_prompt,
@@ -117,9 +125,16 @@ def generate_external_cover_letter(
             system_instruction=system_prompt,
             temperature=cfg.cover_letter.temperature,
             max_output_tokens=cfg.cover_letter.max_tokens,
+            thinking_config=genai_types.ThinkingConfig(thinking_level="low"),
+            tools=tools,
         ),
     )
 
     raw_cl = (response.text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not raw_cl:
+        finish = response.candidates[0].finish_reason if response.candidates else None
+        raise RuntimeError(
+            f"Gemini returned an empty cover letter (finish_reason={getattr(finish, 'name', finish)}). Please retry."
+        )
     return re.sub(r"\n{3,}", "\n\n", raw_cl)
 
