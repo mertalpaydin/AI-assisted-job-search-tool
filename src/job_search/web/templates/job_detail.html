@@ -276,7 +276,34 @@
                 <i class="bi bi-tag-fill me-1"></i>{{ job.search_keyword }}
               </span>
               {% endif %}
+              {% if job.search_scope == "wide" %}
+              <a href="/wide" class="badge bg-success-subtle text-success border border-success-subtle ms-2 text-decoration-none"
+                 title="Found by the Germany-wide search; screened only on demand">
+                <i class="bi bi-map me-1"></i>Germany search
+              </a>
+              {% endif %}
             </p>
+            {% if job.location_key or job.drive_minutes is not none %}
+            <div class="d-flex align-items-center flex-wrap gap-2 mt-2 small">
+              <i class="bi bi-car-front text-muted"></i>
+              {% if job.drive_minutes is not none %}
+              <span class="badge bg-{{ job.drive_minutes | drive_badge }}{% if (job.drive_minutes | drive_badge) == 'warning' %} text-dark{% endif %}">
+                {{ job.drive_minutes | drive }} drive
+              </span>
+              <span class="text-muted">{% if job.drive_source == 'manual' %}set by hand{% else %}approx., from home{% endif %}</span>
+              {% else %}
+              <span class="text-muted">No drive time yet{% if job.drive_source == 'unresolved' %} (place not found){% endif %}.</span>
+              <form method="POST" action="/jobs/{{ job.job_id }}/drive-time" class="m-0">
+                <button type="submit" class="btn btn-sm btn-outline-success py-0">Compute</button>
+              </form>
+              {% endif %}
+              <form method="POST" action="/jobs/{{ job.job_id }}/drive-time" class="d-flex gap-1 m-0">
+                <input type="text" name="minutes" class="form-control form-control-sm py-0" style="width:5.5rem"
+                       placeholder="h:mm" aria-label="Drive time (h:mm or hours)">
+                <button type="submit" class="btn btn-sm btn-outline-secondary py-0">Set</button>
+              </form>
+            </div>
+            {% endif %}
           </div>
           {% if st == "applied" %}<span class="badge bg-primary fs-6 px-3 py-2">Applied</span>
           {% elif st == "skipped" %}<span class="badge bg-secondary text-secondary-emphasis fs-6 px-3 py-2">Skipped</span>

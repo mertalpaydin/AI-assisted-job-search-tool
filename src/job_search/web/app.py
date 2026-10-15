@@ -78,6 +78,25 @@ def thousands_filter(value) -> str:
         return str(value) if value is not None else ""
 
 
+@app.template_filter("drive")
+def drive_filter(minutes) -> str:
+    """Drive minutes as h:mm (165 -> '2h45')."""
+    from job_search.utils.drive_time import format_minutes
+    return format_minutes(minutes)
+
+
+@app.template_filter("drive_badge")
+def drive_badge_filter(minutes) -> str:
+    """Bootstrap colour for a drive time: <=2h green, <=3h amber, longer red."""
+    if minutes is None:
+        return "secondary"
+    if minutes <= 120:
+        return "success"
+    if minutes <= 180:
+        return "warning"
+    return "danger"
+
+
 @app.template_filter("industry")
 def industry_filter(value: str | None) -> str:
     """Render the primary industry from the stored JSON array of industries."""
@@ -377,7 +396,27 @@ def jobs():
 
 @app.route("/jobs/all")
 def jobs_all():
+    return _all_jobs_view(scope="local")
+
+
+@app.route("/wide")
+def jobs_wide():
+    """Jobs from the Germany-wide search, kept apart from the local views."""
+    return _all_jobs_view(
+        scope="wide",
+        base_url="/wide",
+        page_title=f"{_config.search.wide.name if _config else 'Wide'} Search Jobs",
+    )
+
+
+def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | None = None):
     db = get_db()
+    is_wide = scope == "wide"
+    max_drive_param = request.args.get("md", "").strip() if is_wide else ""
+    try:
+        max_drive_val = int(float(max_drive_param) * 60) if max_drive_param else None
+    except ValueError:
+        max_drive_val = None
     status_filter  = request.args.get("status", "")
     sort_by        = request.args.get("sort", "created_at")
     sort_dir       = request.args.get("dir", "desc")
@@ -425,6 +464,8 @@ def jobs_all():
         language_filter=language_filter,
         selected_filter=selected_filter,
         limit=200,
+        scope=scope,
+        max_drive_minutes=max_drive_val,
     )
     job_list, total = db.get_all_jobs(
         sort_by=sort_by, sort_dir=sort_dir,
@@ -445,6 +486,8 @@ def jobs_all():
         screened_filter=screened_filter,
         language_filter=language_filter,
         selected_filter=selected_filter,
+        scope=scope,
+        max_drive_minutes=max_drive_val,
     )
     total_pages = max(1, (total + _PAGE_SIZE - 1) // _PAGE_SIZE)
     distinct_keywords = db.get_distinct_keywords()
@@ -452,6 +495,8 @@ def jobs_all():
     return render_template(
         "jobs.html", jobs=job_list, status_filter=status_filter,
         statuses=APPLICATION_STATUSES, show_all=True,
+        is_wide=is_wide, max_drive=max_drive_param,
+        base_url=base_url, page_title=page_title,
         current_sort=sort_by, current_dir=sort_dir,
         cl_mode=get_cl_mode(),
         search_query=search,
@@ -1250,6 +1295,8 @@ def _redirect_to_list(form) -> "Response":
             return redirect(referrer)
 
     status_filter = form.get("status_filter", "")
+    if form.get("is_wide", ""):
+        return redirect(url_for("jobs_wide", status=status_filter) if status_filter else url_for("jobs_wide"))
     is_unscreened = form.get("is_unscreened", "")
     if is_unscreened:
         return redirect(url_for("jobs_unscreened", status=status_filter) if status_filter else url_for("jobs_unscreened"))
@@ -1296,15 +1343,18 @@ def import_jobs():
     result = None
     if request.method == "POST":
         raw = request.form.get("job_ids", "")
+        scope = "wide" if request.form.get("scope") == "wide" else "local"
         valid_ids, invalid_tokens = _parse_job_ids(raw)
 
         added, skipped = [], []
         db = get_db()
         for job_id in valid_ids:
             if db.job_exists(job_id):
-                skipped.append(db.get_job_status(job_id))
+                status = db.get_job_status(job_id)
+                status["scope"] = db.get_job_scope(job_id)
+                skipped.append(status)
             else:
-                db.insert_job(job_id, keyword="manual", location_id="manual")
+                db.insert_job(job_id, keyword="manual", location_id="manual", scope=scope)
                 # Push to the live details queue if the runner is running
                 if _runner_coordinator is not None and _runner_thread is not None and _runner_thread.is_alive():
                     _runner_coordinator._details_queue.put(job_id)
@@ -1316,9 +1366,61 @@ def import_jobs():
             "skipped": skipped,
             "invalid": invalid_tokens,
             "runner_live": runner_live,
+            "scope": scope,
         }
 
-    return render_template("import_jobs.html", result=result)
+    return render_template("import_jobs.html", result=result, scope_names=_scope_names())
+
+
+def _scope_names() -> dict[str, str]:
+    wide = _config.search.wide.name if _config else "Germany"
+    return {"local": "Local search", "wide": f"{wide} (wide) search"}
+
+
+# ---------------------------------------------------------------------------
+# Drive times
+# ---------------------------------------------------------------------------
+
+@app.route("/jobs/<int:job_id>/drive-time", methods=["POST"])
+def job_drive_time(job_id: int):
+    """Compute (action=compute) or set by hand (minutes=...) a job's drive time."""
+    from job_search.utils import drive_time
+
+    db = get_db()
+    job = db.get_selected_job(job_id)
+    if job is None:
+        abort(404)
+    key = job.location_key or drive_time.normalize_city(job.formattedLocation)
+    if not key:
+        flash("This job's location names no single city, so there is nothing to drive to.", "warning")
+        return redirect(url_for("job_detail", job_id=job_id))
+    if not job.location_key:
+        db.update_job_details(job_id, {"location_key": key})
+
+    raw = request.form.get("minutes", "").strip()
+    if raw:
+        try:
+            if ":" in raw:
+                hours, mins = raw.split(":", 1)
+                minutes = int(hours) * 60 + int(mins)
+            else:
+                minutes = round(float(raw.replace(",", ".")) * 60)
+        except ValueError:
+            flash("Enter the drive time as hours (2.5) or h:mm (2:30).", "danger")
+            return redirect(url_for("job_detail", job_id=job_id))
+        drive_time.set_manual(db, key, minutes, job.formattedLocation)
+        flash(f"Drive time for {job.formattedLocation} set to {drive_time.format_minutes(minutes)}.", "success")
+    else:
+        # A fresh lookup: drop any cached failure first so ensure() retries.
+        cached = db.get_drive_time(key)
+        if cached and cached["source"] in ("failed", "unresolved"):
+            db.upsert_drive_time(key, cached["display"], None, source="failed")
+        minutes = drive_time.ensure(db, _config.drive_time, key, job.formattedLocation)
+        if minutes is None:
+            flash("Could not compute a drive time for this location. You can set it by hand.", "warning")
+        else:
+            flash(f"Drive time: {drive_time.format_minutes(minutes)}.", "success")
+    return redirect(url_for("job_detail", job_id=job_id))
 
 
 

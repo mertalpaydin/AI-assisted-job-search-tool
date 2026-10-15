@@ -33,6 +33,7 @@ Automates LinkedIn job discovery, external job-board search (Indeed, Bundesagent
 - **On-Demand Recruiter Messages** — A button on the job page drafts a LinkedIn outreach message and returns it in the same request, because a message you want *now* is worth nothing an hour later — this is the one AI path in the tool that does not hand work to a background worker. Two forms share one instruction set so the voice cannot drift between them: a **connection note**, held under LinkedIn's hard 300-character ceiling, and an **InMail** of a few short paragraphs. The draft is editable, saved against the job, and one click from the clipboard. An overlong note is rejected rather than trimmed — LinkedIn would refuse to send it anyway, and a request clipped mid-word is worse than pressing the button again.
 - **On-Demand AI Application Assistant** — An interactive, context-aware assistant on job detail pages to answer application form questions, craft custom responses, and analyze fit. Users can dynamically select which context to attach (Job Description, Candidate CV, Generated Cover Letter, AI Screening Assessment, and Career Narrative). Supports multi-turn conversations stored in lightweight JSON files on disk (`data/chats/<job_id>.json`), rendered with markdown and copy-to-clipboard, with quick prompt starters and configurable default model (`gemini-3.8-flash`).
 - **1-Page LaTeX Cover Letter PDF Exporter** — Automated 1-page LaTeX cover letter compiler using local MiKTeX (`xelatex` / `pdflatex`). Features a centered executive header, tagline, transparent signature image, dynamic "a/an" article selection, name-derived sign-off matching, balanced bottom margin and vertical spacing, and an auto-fitting font-size algorithm with length-based vertical centering to guarantee single-page output. Includes live subject line & company name override fields and live compilation across both LinkedIn and external jobs.
+- **Germany-Wide Search & Drive Times** — An optional second LinkedIn search (`search.wide`, geo `101282230` Germany) with its own short keyword list and page budget runs inside the same scheduled pipeline. Its jobs live in `jobs.db` with `search_scope = 'wide'`, get details and language detection as usual, and are listed on their own **Germany (wide)** page — but are **never auto-screened**; screen them on demand. Local searches run first each cycle, and a job the local search also finds is moved to the local scope, so no job appears in both views. Each job's city gets an approximate **drive time from home** (OpenStreetMap Nominatim + public OSRM, free and keyless), cached per city, shown as a coloured badge and filterable (≤2h / ≤2.5h / ≤3h / ≤3.5h). Wrong values can be corrected by hand on the job page or with `uv run job-search drive-times set "Wesel, Germany" 2:55`. The import page asks which scope a pasted job belongs to.
 - **External Job Boards** — A separate search over **Indeed** (via [JobSpy](https://github.com/speedyapply/JobSpy)) and the **Bundesagentur für Arbeit** official API, with optional **SerpApi** (Google for Jobs) and **RapidAPI JSearch** providers when keys are configured. Results go to their own database (`data/external_jobs.db`) so LinkedIn data is never touched. They pass the same title prefilter and blocked-company list as LinkedIn, and each posting is checked against `jobs.db` so a job you have already seen or applied to on LinkedIn is flagged with its LinkedIn status. Screening and cover letters are on-demand per job, with complete feature parity to LinkedIn jobs (custom instructions, editable subject line/company overrides, and 1-page LaTeX PDF generation).
 - **Job Expiration Cleaner** — Detects expired or closed LinkedIn postings using the authenticated session with request pacing and rate-limit backoff (`uv run job-search clean`).
 - **Cross-Process Run Control & Backlog Tracking** — A runner lock (ignores dead PIDs and stale holders), a stop file for graceful cross-process shutdown, and a schedule pause with lazy auto-resume let the Web UI, CLI, and scheduled tasks coordinate one run at a time. Active backlog action items (`screen_pending_auto`, pending details, pending cover letters) are tracked separately from cumulative deferred and prefiltered totals.
@@ -193,7 +194,7 @@ cp config/prompts.yaml.example  config/prompts.yaml
 cp config/narrative.yaml.example config/narrative.yaml   # optional
 ```
 
-- **`config/config.yaml`** — search terms (with tiers/max_pages), screening thresholds and mode, schedule/auth settings, and export directories (`export.output_dir`, `export.pdf_dir`).
+- **`config/config.yaml`** — search terms (with tiers/max_pages), the optional Germany-wide search (`search.wide`: `enabled`, `geo_id`, its own `keywords` and `max_pages`), the home location for drive times (`drive_time.origin`, `traffic_factor`), screening thresholds and mode, schedule/auth settings, and export directories (`export.output_dir`, `export.pdf_dir`).
 - **`config/filters.yaml`** — the long lists: `title_filter` keyword rules and `blocked_companies`. Referenced from `config.yaml` via `search.filters_file` and merged at load time, with anything set inline in `config.yaml` winning. Keeping them out of the main file stops a 300-entry list from being silently misindented under the wrong section.
 - **`config/cv.yaml`** — your real CV data, including a `projects` block (used by both the screener and the cover letter generator).
 - **`config/prompts.yaml`** — AI screening and cover letter prompt templates.
@@ -349,6 +350,15 @@ uv run job-search external-search --scheduled              # honours the schedul
 ```
 
 Keywords and location default to the ones in `config.yaml`. Each job is prefiltered, matched against your LinkedIn jobs, and saved to `data/external_jobs.db`. Re-running updates existing rows instead of duplicating them, and your own status, screening and cover letter on a job are kept. A posting that fails to save is skipped and counted under *Skipped (errors)* in the summary rather than stopping the run. Logs also go to `logs/external_search.log`.
+
+### Drive times (Germany-wide search)
+
+```bash
+uv run job-search drive-times backfill            # resolve wide-search cities with no drive time yet
+uv run job-search drive-times backfill --all-scopes
+uv run job-search drive-times list                # every cached city, shortest drive first
+uv run job-search drive-times set "Wesel, North Rhine-Westphalia, Germany" 2:55
+```
 
 ### Export cover letters & CSV index
 

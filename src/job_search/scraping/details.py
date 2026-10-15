@@ -14,6 +14,8 @@ from job_search.core.prefilter import DetailsPrefilter
 from job_search.core.state import ShutdownCoordinator
 from job_search.scraping.auth import make_headers
 from job_search.scraping.models import CompanyData, ParsedJobDetails
+from job_search.utils import drive_time
+from job_search.utils.drive_time import normalize_city
 from job_search.utils.language import detect_language
 
 class JobNotFoundError(Exception):
@@ -172,6 +174,7 @@ def fetch_job_details(
     lang, ratio = detect_language(fields.get("description"))
     fields["detected_language"] = lang
     fields["german_stopword_ratio"] = ratio
+    fields["location_key"] = normalize_city(fields.get("formattedLocation"))
     return fields
 
 
@@ -280,6 +283,16 @@ class DetailsWorker:
         if reason:
             self._db.mark_prefiltered(job_id, reason)
             logger.debug("Prefiltered ({}) after details: job {}", reason, job_id)
+            return
+
+        # Wide-search jobs get a drive time and stop here: they are screened
+        # only on demand from the Web UI, never by the pipeline.
+        if self._db.get_job_scope(job_id) == "wide":
+            drive_time.ensure(
+                self._db, self._config.drive_time,
+                fields.get("location_key"), fields.get("formattedLocation"),
+            )
+            logger.debug("Details saved for wide-search job {} (not queued for screening)", job_id)
             return
 
         # Selective automated screening: German ads and small companies are

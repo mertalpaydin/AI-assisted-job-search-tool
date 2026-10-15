@@ -46,7 +46,21 @@ https://www.linkedin.com/jobs/view/data-scientist-at-acme-4411863757/
             </small>
           </div>
 
-          <div class="d-flex justify-content-end align-items-center">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+              <span class="small text-muted me-2">Add to:</span>
+              {% set chosen = result.scope if result else "local" %}
+              {% for value, label in scope_names.items() %}
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="scope" id="scope-{{ value }}"
+                       value="{{ value }}" {% if value == chosen %}checked{% endif %}>
+                <label class="form-check-label small" for="scope-{{ value }}">{{ label }}</label>
+              </div>
+              {% endfor %}
+              <small class="text-muted d-block mt-1">
+                Wide-search jobs are listed under Germany (wide) and are never screened automatically.
+              </small>
+            </div>
             <button type="submit" class="btn btn-primary px-4">
               <i class="bi bi-plus-circle me-1"></i>Import Jobs
             </button>
@@ -122,7 +136,7 @@ https://www.linkedin.com/jobs/view/data-scientist-at-acme-4411863757/
             {% for job in result.skipped %}
             <a href="/jobs/{{ job.job_id }}" class="text-decoration-none">
               <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle font-monospace py-2 px-2" style="font-size:0.8rem">
-                {{ job.job_id }} <span class="opacity-75">· {{ job.label }}</span>
+                {{ job.job_id }} <span class="opacity-75">· {{ job.label }}{% if job.scope %} · {{ scope_names.get(job.scope, job.scope) }}{% endif %}</span>
               </span>
             </a>
             {% endfor %}

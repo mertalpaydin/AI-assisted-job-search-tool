@@ -1014,5 +1014,84 @@ def skills_index(config: str, batch_size: int, limit: int | None) -> None:
     )
 
 
+# ---------------------------------------------------------------------------
+# drive-times — approximate driving time from home per job city
+# ---------------------------------------------------------------------------
+
+@main.group("drive-times")
+def drive_times() -> None:
+    """Approximate driving times from home to job cities."""
+
+
+@drive_times.command("backfill")
+@click.option("--config", default="config/config.yaml", show_default=True, help="Path to config file")
+@click.option("--all-scopes", is_flag=True, help="Include local jobs too, not only wide-search jobs")
+@click.option("--limit", default=None, type=int, help="Resolve at most this many cities")
+def drive_times_backfill(config: str, all_scopes: bool, limit: int | None) -> None:
+    """Compute drive times for cities that have none (or failed last time)."""
+    from job_search.core.database import DatabaseManager
+    from job_search.utils import drive_time
+
+    cfg = load_config(config)
+    setup_logging(level=cfg.logging.level, log_file=cfg.logging.file)
+    db = DatabaseManager(cfg.database.path)
+    scope = None if all_scopes else "wide"
+    pending = len(db.get_locations_missing_drive_time(scope=scope, limit=limit))
+    click.echo(f"Resolving {pending} city(ies) from {cfg.drive_time.origin} (about 2s each)...")
+    done = drive_time.backfill(db, cfg.drive_time, scope=scope, limit=limit)
+    click.echo(f"Done: {done} resolved, {pending - done} unresolved or failed.")
+
+
+@drive_times.command("set")
+@click.argument("city")
+@click.argument("duration")
+@click.option("--config", default="config/config.yaml", show_default=True, help="Path to config file")
+def drive_times_set(city: str, duration: str, config: str) -> None:
+    """Set a city's drive time by hand, e.g.  set "Wesel, North Rhine-Westphalia, Germany" 2:55
+
+    CITY is written as LinkedIn shows it; DURATION is h:mm or hours (2.9).
+    """
+    from job_search.core.database import DatabaseManager
+    from job_search.utils import drive_time
+
+    key = drive_time.normalize_city(city)
+    if key is None:
+        raise click.BadParameter(f"{city!r} names no single city", param_hint="CITY")
+    try:
+        if ":" in duration:
+            hours, mins = duration.split(":", 1)
+            minutes = int(hours) * 60 + int(mins)
+        else:
+            minutes = round(float(duration) * 60)
+    except ValueError:
+        raise click.BadParameter("use h:mm or hours, e.g. 2:55 or 2.9", param_hint="DURATION")
+    cfg = load_config(config)
+    db = DatabaseManager(cfg.database.path)
+    drive_time.set_manual(db, key, minutes, city)
+    click.echo(f"{key}: {drive_time.format_minutes(minutes)} (manual)")
+
+
+@drive_times.command("list")
+@click.option("--config", default="config/config.yaml", show_default=True, help="Path to config file")
+def drive_times_list(config: str) -> None:
+    """Show every cached city, shortest drive first."""
+    from job_search.core.database import DatabaseManager
+    from job_search.utils.drive_time import format_minutes
+
+    cfg = load_config(config)
+    db = DatabaseManager(cfg.database.path)
+    rows = db.list_drive_times()
+    if not rows:
+        click.echo("No drive times cached yet.")
+        return
+    click.echo(f"From {cfg.drive_time.origin}:")
+    for r in rows:
+        km = f"{r['km']:.0f} km" if r["km"] is not None else ""
+        click.echo(
+            f"  {format_minutes(r['minutes']):>6}  {km:>7}  {r['source']:<10} "
+            f"{r['job_count']:>3} job(s)  {r['display'] or r['city_key']}"
+        )
+
+
 if __name__ == "__main__":
     main()

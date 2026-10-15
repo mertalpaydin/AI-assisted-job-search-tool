@@ -11,7 +11,8 @@
                   df=date_from, dt=date_to, ex=exclude_companies,
                   kw=keyword_filter, ger=german_filter, mm=min_match, at=apply_type,
                   ar=archetype_filter, pf=prefilter_filter, sz=size_filter,
-                  sc=screened_filter, lg=language_filter, sel=selected_filter) -%}
+                  sc=screened_filter, lg=language_filter, sel=selected_filter,
+                  md=max_drive) -%}
   {{ base_url if base_url else ("/jobs/all" if show_all else "/jobs") }}?page={{ p }}&sort={{ s }}&dir={{ d }}
   {%- if st %}&status={{ st }}{% endif %}
   {%- if sq %}&search={{ sq | urlencode }}{% endif %}
@@ -29,6 +30,7 @@
   {%- if sc %}&screened={{ sc }}{% endif %}
   {%- if lg %}&lang={{ lg }}{% endif %}
   {%- if sel %}&sel={{ sel }}{% endif %}
+  {%- if md %}&md={{ md }}{% endif %}
   {%- for e in ex %}&exc={{ e | urlencode }}{% endfor %}
 {%- endmacro %}
 
@@ -51,7 +53,7 @@
     {{ page_title if page_title else ("All Scraped Jobs" if show_all else "Selected Jobs") }}
     <span class="badge bg-secondary ms-2">{{ total }}</span>
   </h4>
-  {% if status_filter or search_query or remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter %}
+  {% if status_filter or search_query or remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive %}
   <a href="{{ current_base }}" class="btn btn-sm btn-outline-secondary">
     <i class="bi bi-x me-1"></i>Clear all filters
   </a>
@@ -76,6 +78,19 @@
      class="btn btn-sm {{ 'btn-secondary' if remote_filter == '-1' else 'btn-outline-secondary' }}">
     <i class="bi bi-wifi-off me-1"></i>Hide remote
   </a>
+
+  {# Max drive time (wide search only) #}
+  {% if is_wide %}
+  <div class="btn-group btn-group-sm" role="group" aria-label="Max drive time">
+    {% for hrs in ['2', '2.5', '3', '3.5'] %}
+    <a href="{{ page_url(p=1, md='' if max_drive == hrs else hrs) }}"
+       class="btn {{ 'btn-success' if max_drive == hrs else 'btn-outline-success' }}"
+       title="Only jobs within {{ hrs }}h drive">
+      {% if loop.first %}<i class="bi bi-car-front me-1"></i>{% endif %}&le;{{ hrs }}h
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
 
   {# CL ready toggle #}
   {% if cl_filter %}
@@ -531,7 +546,7 @@
     <div class="d-flex gap-2">
       <form id="bulkApplyForm" method="post" action="/jobs/batch-status">
         <input type="hidden" name="status_filter" value="{{ status_filter }}">
-        {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}
+        {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}{% if is_wide %}<input type="hidden" name="is_wide" value="1">{% endif %}
         {% if is_unscreened %}<input type="hidden" name="is_unscreened" value="1">{% endif %}
         <input type="hidden" name="status" value="applied">
         <div class="bulk-job-ids-container"></div>
@@ -541,7 +556,7 @@
       </form>
       <form id="bulkSkipForm" method="post" action="/jobs/batch-status">
         <input type="hidden" name="status_filter" value="{{ status_filter }}">
-        {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}
+        {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}{% if is_wide %}<input type="hidden" name="is_wide" value="1">{% endif %}
         {% if is_unscreened %}<input type="hidden" name="is_unscreened" value="1">{% endif %}
         <input type="hidden" name="status" value="skipped">
         <div class="bulk-job-ids-container"></div>
@@ -551,7 +566,7 @@
       </form>
       <form id="bulkScreenForm" method="post" action="/jobs/batch-screen" onsubmit="return confirm('Submit selected jobs for batch screening via Gemini Batch API?');">
         <input type="hidden" name="status_filter" value="{{ status_filter }}">
-        {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}
+        {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}{% if is_wide %}<input type="hidden" name="is_wide" value="1">{% endif %}
         {% if is_unscreened %}<input type="hidden" name="is_unscreened" value="1">{% endif %}
         <div class="bulk-job-ids-container"></div>
         <button type="submit" class="btn btn-info btn-sm text-dark fw-semibold">
@@ -561,7 +576,7 @@
       {% if cl_mode == "user_approval" %}
       <form id="bulkApproveForm" method="post" action="/jobs/batch-cl-approve">
         <input type="hidden" name="status_filter" value="{{ status_filter }}">
-        {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}
+        {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}{% if is_wide %}<input type="hidden" name="is_wide" value="1">{% endif %}
         {% if is_unscreened %}<input type="hidden" name="is_unscreened" value="1">{% endif %}
         <input type="hidden" name="action" value="approve">
         <div class="bulk-job-ids-container"></div>
@@ -588,6 +603,9 @@
         </th>
         <th>{{ sort_link("title", "Job") }}</th>
         <th>{{ sort_link("formattedLocation", "Location") }}</th>
+        {% if is_wide %}
+        <th class="text-center">{{ sort_link("drive_minutes", "Drive") }}</th>
+        {% endif %}
         <th class="text-center">{{ sort_link("cv_match_score", "Match") }}</th>
         <th class="text-center">{{ sort_link("archetype", "Family") }}</th>
         <th class="text-center">{{ sort_link("german_requirement_level", "German") }}</th>
@@ -657,6 +675,16 @@
           <span class="badge bg-success-subtle text-success ms-1 small border border-success-subtle">Remote</span>
           {% endif %}
         </td>
+        {% if is_wide %}
+        <td class="text-center">
+          {% if job.drive_minutes is not none %}
+          <span class="badge bg-{{ job.drive_minutes | drive_badge }}{% if (job.drive_minutes | drive_badge) == 'warning' %} text-dark{% endif %}"
+                title="Approximate drive from home{% if job.drive_source == 'manual' %} (set by hand){% endif %}">{{ job.drive_minutes | drive }}</span>
+          {% else %}
+          <span class="text-muted small" title="No drive time yet">–</span>
+          {% endif %}
+        </td>
+        {% endif %}
         <td class="text-center">
           {% if job.cv_match_score is not none %}
           {% set pct = (job.cv_match_score * 100)|int %}
@@ -715,7 +743,7 @@
             <span class="badge bg-success small">Approved</span>
             <form method="post" action="/jobs/{{ job.job_id }}/cl-reset" class="d-inline ms-1">
               <input type="hidden" name="status_filter" value="{{ status_filter }}">
-              {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}
+              {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}{% if is_wide %}<input type="hidden" name="is_wide" value="1">{% endif %}
               <button type="submit" class="btn btn-link p-0 text-muted" title="Undo approval" style="font-size:0.75rem">
                 <i class="bi bi-x-circle"></i>
               </button>
@@ -725,7 +753,7 @@
           {% elif job.is_selected == 1 %}
             <form method="post" action="/jobs/{{ job.job_id }}/cl-approve">
               <input type="hidden" name="status_filter" value="{{ status_filter }}">
-              {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}
+              {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}{% if is_wide %}<input type="hidden" name="is_wide" value="1">{% endif %}
               <button type="submit" class="btn btn-sm btn-outline-success py-0 px-2" style="font-size:0.75rem">Approve</button>
             </form>
           {% else %}
@@ -766,7 +794,7 @@
 
             <form method="post" action="/jobs/{{ job.job_id }}/quick-apply">
               <input type="hidden" name="status_filter" value="{{ status_filter }}">
-              {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}
+              {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}{% if is_wide %}<input type="hidden" name="is_wide" value="1">{% endif %}
               {% if is_unscreened %}<input type="hidden" name="is_unscreened" value="1">{% endif %}
               {% if job.application_status == "applied" %}
               <button type="submit" class="btn btn-sm btn-success" title="Click to undo applied">
@@ -781,7 +809,7 @@
 
             <form method="post" action="/jobs/{{ job.job_id }}/quick-skip">
               <input type="hidden" name="status_filter" value="{{ status_filter }}">
-              {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}
+              {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}{% if is_wide %}<input type="hidden" name="is_wide" value="1">{% endif %}
               {% if is_unscreened %}<input type="hidden" name="is_unscreened" value="1">{% endif %}
               {% if job.application_status == "skipped" %}
               <button type="submit" class="btn btn-sm btn-secondary" title="Click to undo skip">
@@ -797,7 +825,7 @@
             {% if job.cv_match_score is none %}
             <form method="post" action="/jobs/{{ job.job_id }}/screen" class="m-0">
               <input type="hidden" name="status_filter" value="{{ status_filter }}">
-              {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}
+              {% if show_all %}<input type="hidden" name="show_all" value="1">{% endif %}{% if is_wide %}<input type="hidden" name="is_wide" value="1">{% endif %}
               {% if is_unscreened %}<input type="hidden" name="is_unscreened" value="1">{% endif %}
               <button type="submit" class="btn btn-sm btn-outline-info" title="Screen this job on demand with AI">
                 <i class="bi bi-cpu"></i>

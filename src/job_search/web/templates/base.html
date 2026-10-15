@@ -208,6 +208,11 @@
           </a>
         </li>
         <li class="nav-item">
+          <a class="nav-link {% if request.endpoint == 'jobs_wide' %}active{% endif %}" href="/wide">
+            <i class="bi bi-map me-2 text-success"></i>Germany (wide)
+          </a>
+        </li>
+        <li class="nav-item">
           <a class="nav-link {% if request.endpoint == 'prefiltered' %}active{% endif %}" href="/prefiltered">
             <i class="bi bi-funnel me-2"></i>Prefiltered
           </a>
@@ -241,7 +246,7 @@
           ("skipped",      "bi-slash-circle",    "Skipped"),
           ("expired",      "bi-x-circle",         "Expired"),
         ] %}
-        {% set list_base = "/jobs/unscreened" if request.endpoint == "jobs_unscreened" else ("/jobs/all" if request.endpoint == "jobs_all" else "/jobs") %}
+        {% set list_base = "/jobs/unscreened" if request.endpoint == "jobs_unscreened" else ("/jobs/all" if request.endpoint == "jobs_all" else ("/wide" if request.endpoint == "jobs_wide" else "/jobs")) %}
         {% for val, icon, label in status_list %}
         <li class="nav-item">
           <a class="nav-link small {% if request.args.get('status') == val %}active{% endif %}"

@@ -98,16 +98,42 @@ class SearchWorker:
         self._locations = config.search.locations
         self._default_max_pages = config.search.max_pages
         self._cycle_index = 0
+
+        # The wide search is a second keyword list against one broad geo. Its
+        # terms take the wide max_pages unless they set their own.
+        wide = config.search.wide
+        self._wide_keywords: list[KeywordConfig] = []
+        self._wide_location: LocationConfig | None = None
+        if wide.enabled and wide.keywords:
+            self._wide_keywords = [
+                kw if kw.max_pages else kw.model_copy(update={"max_pages": wide.max_pages})
+                for kw in wide.keywords
+            ]
+            self._wide_location = LocationConfig(
+                geo_id=wide.geo_id, name=wide.name, scope="wide",
+            )
         self._title_prefilter = TitlePrefilter(config)
 
     def _pairs_for_cycle(self, index: int) -> list[tuple[KeywordConfig, LocationConfig]]:
-        """Keyword/location pairs due in this cycle, honouring each term's tier."""
-        return [
+        """Keyword/location pairs due in this cycle, honouring each term's tier.
+
+        Local pairs come first, so a job both searches return is claimed by
+        the local scope before the wide search sees it.
+        """
+        pairs = [
             (kw, loc)
             for kw in self._keywords
             if index % kw.tier == 0
             for loc in self._locations
         ]
+        wide_loc = getattr(self, "_wide_location", None)
+        if wide_loc is not None:
+            pairs.extend(
+                (kw, wide_loc)
+                for kw in self._wide_keywords
+                if index % kw.tier == 0
+            )
+        return pairs
 
     def run(self) -> None:
         logger.info("Search worker started")
@@ -185,7 +211,14 @@ class SearchWorker:
 
             new_in_page = 0
             for stub in stubs:
-                if self._db.job_exists(stub.job_id):
+                existing_scope = self._db.get_job_scope(stub.job_id)
+                if existing_scope is not None:
+                    # Found locally after the wide search stored it first: the
+                    # job moves to the local view. The next resume queues it
+                    # for automated screening through the usual gate.
+                    if location.scope == "local" and existing_scope != "local":
+                        if self._db.promote_to_local(stub.job_id):
+                            logger.info("Job {} moved from wide to local scope", stub.job_id)
                     continue
 
                 # Rejected titles are still stored, with the rule that rejected
@@ -195,11 +228,14 @@ class SearchWorker:
                     self._db.insert_job(
                         stub.job_id, keyword.term, location.geo_id,
                         prefilter_reason=reason, title=stub.title,
+                        scope=location.scope,
                     )
                     logger.debug("Prefiltered ({}): {}", reason, stub.title)
                     continue
 
-                self._db.insert_job(stub.job_id, keyword.term, location.geo_id)
+                self._db.insert_job(
+                    stub.job_id, keyword.term, location.geo_id, scope=location.scope,
+                )
                 self._details_queue.put(stub.job_id)
                 self._state.record_new_job()
                 new_in_page += 1

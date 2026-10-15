@@ -171,8 +171,33 @@ class JobSearchCoordinator:
                 auto_screen_cfg=self._config.screening.auto_screen,
             )
 
+        if "details" in self._stages:
+            self._start_drive_time_backfill()
+
         self._start_workers()
         self._monitor_loop()
+
+    def _start_drive_time_backfill(self) -> None:
+        """Resolve drive times the details workers could not, in the background.
+
+        Covers cities whose lookup failed last time (service down, no network)
+        and wide jobs imported before the drive-time table existed. Capped per
+        run because Nominatim allows one request a second.
+        """
+        cfg = self._config.drive_time
+        if not cfg.enabled:
+            return
+
+        def _run() -> None:
+            from job_search.utils import drive_time
+            try:
+                done = drive_time.backfill(self._db, cfg, limit=cfg.backfill_per_run)
+                if done:
+                    logger.info("Drive times resolved for {} city(ies)", done)
+            except Exception as exc:
+                logger.warning("Drive time backfill failed: {}", exc)
+
+        threading.Thread(target=_run, name="drive-time-backfill", daemon=True).start()
 
     def _warn_if_screening_a_partial_list(self) -> None:
         """Say so when this run will screen less than it could.

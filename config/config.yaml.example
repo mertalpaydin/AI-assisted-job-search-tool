@@ -14,8 +14,24 @@ search:
   locations:
     - geo_id: "106150090"
       name: "Frankfurt am Main"
-    - geo_id: "101282230"
-      name: "Germany"
+
+  # Germany-wide search (geo 101282230), kept apart from the local one above.
+  # Its jobs get details, language detection and a drive time from home, are
+  # listed under "Germany (wide)" in the Web UI, and are NEVER auto-screened
+  # (screen them on demand there). A job the local search also finds stays local.
+  wide:
+    enabled: false
+    geo_id: "101282230"
+    name: "Germany"
+    max_pages: 3   # per term unless the term sets its own
+    keywords:
+      - {term: "Procurement",           tier: 1}
+      - {term: "Digital Procurement",   tier: 1}
+      - {term: "Procurement Analytics", tier: 1}
+      - {term: "Spend Analytics",       tier: 1}
+      - {term: "Strategic Sourcing",    tier: 2}
+      - {term: "Procurement Manager",   tier: 2}
+      - {term: "Purchasing Manager",    tier: 2}
 
   # Long lists (title keywords + blocked companies) live in a separate file.
   # Copy config/filters.yaml.example to config/filters.yaml and edit it there.
@@ -158,6 +174,14 @@ database:
 logging:
   level: "INFO"
   file: "logs/job_search.log"
+
+# Approximate drive time from home to a job's city (OpenStreetMap Nominatim +
+# public OSRM; free, no key). Cached per city in jobs.db.
+drive_time:
+  enabled: true
+  origin: "Bad Nauheim, Germany"
+  traffic_factor: 1.05   # OSRM gives free-flow time; real trips run a bit longer
+  backfill_per_run: 50
 
 # Web UI (starts automatically with the pipeline, also available via: job-search web)
 web:

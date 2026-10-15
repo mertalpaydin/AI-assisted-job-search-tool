@@ -283,6 +283,10 @@ class SelectedJobRow:
     detected_language: str | None = None
     german_stopword_ratio: float | None = None
     assistant_chat_file: str | None = None
+    search_scope: str | None = None
+    location_key: str | None = None
+    drive_minutes: int | None = None
+    drive_source: str | None = None
 
     @property
     def is_easy_apply(self) -> bool:
@@ -355,6 +359,7 @@ _JOBS_COLUMNS: frozenset[str] = frozenset({
     "application_status", "applied_at",
     "recruiter_message", "recruiter_message_kind", "recruiter_message_at",
     "detected_language", "german_stopword_ratio",
+    "location_key",
 })
 
 # Company size, as a single upper bound the buckets can be cut against.
@@ -467,6 +472,11 @@ _SORTABLE_FIELDS: frozenset[str] = frozenset({
     "german_requirement_level", "listedAt", "applies", "created_at",
     "archetype",
 })
+
+# Sort keys that are not plain jobs columns, mapped to their SQL expression.
+_SORT_EXPRESSIONS: dict[str, str] = {
+    "drive_minutes": "dt.minutes",
+}
 
 
 def _sanitize_field_name(name: str) -> str:
@@ -607,6 +617,58 @@ class DatabaseManager:
         self._migrate_v14(conn)
         self._migrate_v15(conn)
         self._migrate_v16(conn)
+        self._migrate_v17(conn)
+
+    def _migrate_v17(self, conn: sqlite3.Connection) -> None:
+        """Add the search scope, a normalized city key and the drive-time cache.
+
+        search_scope separates the Germany-wide search ('wide') from the local
+        one ('local'). Every existing row came from the local search, hence
+        the default. location_key is the city normalized for the drive_times
+        lookup; it is backfilled here from formattedLocation.
+        """
+        for stmt in (
+            "ALTER TABLE jobs ADD COLUMN search_scope TEXT NOT NULL DEFAULT 'local'",
+            "ALTER TABLE jobs ADD COLUMN location_key TEXT",
+            "CREATE INDEX IF NOT EXISTS idx_jobs_scope ON jobs(search_scope)",
+            "CREATE INDEX IF NOT EXISTS idx_jobs_location_key ON jobs(location_key)",
+            """CREATE TABLE IF NOT EXISTS drive_times (
+                city_key TEXT PRIMARY KEY,
+                display TEXT,
+                lat REAL,
+                lon REAL,
+                minutes INTEGER,
+                km REAL,
+                source TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )""",
+        ):
+            try:
+                conn.execute(stmt)
+                conn.commit()
+            except sqlite3.OperationalError:
+                pass
+
+        try:
+            from job_search.utils.drive_time import normalize_city
+
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT job_id, formattedLocation FROM jobs "
+                "WHERE location_key IS NULL AND formattedLocation IS NOT NULL"
+            )
+            updates = [
+                (key, jid) for jid, loc in cur.fetchall()
+                if (key := normalize_city(loc)) is not None
+            ]
+            if updates:
+                cur.executemany(
+                    "UPDATE jobs SET location_key = ? WHERE job_id = ?", updates,
+                )
+                conn.commit()
+                logger.info("Location keys backfilled for {} jobs", len(updates))
+        except Exception as exc:
+            logger.warning("Location key backfill skipped: {}", exc)
 
     def _migrate_v16(self, conn: sqlite3.Connection) -> None:
         """Add job_skills table and indexes for extracted skills."""
@@ -1050,6 +1112,7 @@ class DatabaseManager:
         location_id: str,
         prefilter_reason: str | None = None,
         title: str | None = None,
+        scope: str = "local",
     ) -> None:
         """Insert a discovered job.
 
@@ -1063,10 +1126,108 @@ class DatabaseManager:
         with self._cursor() as cur:
             cur.execute(
                 "INSERT OR IGNORE INTO jobs "
-                "(job_id, search_keyword, search_location_id, prefilter_reason, title) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (job_id, keyword, location_id, prefilter_reason, title),
+                "(job_id, search_keyword, search_location_id, prefilter_reason, title, "
+                "search_scope) VALUES (?, ?, ?, ?, ?, ?)",
+                (job_id, keyword, location_id, prefilter_reason, title, scope),
             )
+
+    def get_job_scope(self, job_id: int) -> str | None:
+        """Return the job's search scope ('local' or 'wide'), or None if unknown."""
+        with self._cursor() as cur:
+            cur.execute("SELECT search_scope FROM jobs WHERE job_id = ?", (job_id,))
+            row = cur.fetchone()
+        return row[0] if row else None
+
+    def promote_to_local(self, job_id: int) -> bool:
+        """Move a wide-search job into the local scope.
+
+        Called when the local search finds a job the wide search stored
+        first: the job then belongs to the local view and becomes eligible
+        for automated screening. Returns True when a row changed.
+        """
+        with self._cursor() as cur:
+            cur.execute(
+                "UPDATE jobs SET search_scope = 'local', updated_at = CURRENT_TIMESTAMP "
+                "WHERE job_id = ? AND search_scope != 'local'",
+                (job_id,),
+            )
+            return cur.rowcount > 0
+
+    # ------------------------------------------------------------------
+    # Drive times
+    # ------------------------------------------------------------------
+
+    def get_drive_time(self, city_key: str) -> dict | None:
+        with self._cursor() as cur:
+            cur.execute("SELECT * FROM drive_times WHERE city_key = ?", (city_key,))
+            row = cur.fetchone()
+        return dict(row) if row else None
+
+    def upsert_drive_time(
+        self,
+        city_key: str,
+        display: str | None,
+        minutes: int | None,
+        km: float | None = None,
+        lat: float | None = None,
+        lon: float | None = None,
+        source: str = "osrm",
+    ) -> None:
+        with self._cursor() as cur:
+            cur.execute(
+                """INSERT INTO drive_times
+                       (city_key, display, lat, lon, minutes, km, source, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                   ON CONFLICT(city_key) DO UPDATE SET
+                       display = COALESCE(excluded.display, drive_times.display),
+                       lat = COALESCE(excluded.lat, drive_times.lat),
+                       lon = COALESCE(excluded.lon, drive_times.lon),
+                       minutes = excluded.minutes,
+                       km = excluded.km,
+                       source = excluded.source,
+                       updated_at = CURRENT_TIMESTAMP""",
+                (city_key, display, lat, lon, minutes, km, source),
+            )
+
+    def list_drive_times(self) -> list[dict]:
+        """Every cached city with the number of jobs located there."""
+        with self._cursor() as cur:
+            cur.execute("""
+                SELECT dt.*, COUNT(j.job_id) AS job_count
+                FROM drive_times dt
+                LEFT JOIN jobs j ON j.location_key = dt.city_key
+                WHERE dt.source != 'origin'
+                GROUP BY dt.city_key
+                ORDER BY dt.minutes IS NULL, dt.minutes
+            """)
+            return [dict(r) for r in cur.fetchall()]
+
+    def get_locations_missing_drive_time(
+        self, scope: str | None = "wide", limit: int | None = None,
+    ) -> list[tuple[str, str]]:
+        """(location_key, formattedLocation) pairs with no usable drive time.
+
+        A 'failed' row counts as missing so a transient outage is retried.
+        scope=None covers every job.
+        """
+        conditions = ["j.location_key IS NOT NULL",
+                      "(dt.city_key IS NULL OR dt.source = 'failed')"]
+        params: list = []
+        if scope:
+            conditions.append("j.search_scope = ?")
+            params.append(scope)
+        limit_clause = f" LIMIT {int(limit)}" if limit is not None else ""
+        with self._cursor() as cur:
+            cur.execute(f"""
+                SELECT j.location_key, MIN(j.formattedLocation)
+                FROM jobs j
+                LEFT JOIN drive_times dt ON dt.city_key = j.location_key
+                WHERE {" AND ".join(conditions)}
+                GROUP BY j.location_key
+                ORDER BY MAX(j.created_at) DESC
+                {limit_clause}
+            """, params)
+            return [(r[0], r[1]) for r in cur.fetchall()]
 
     def mark_prefiltered(self, job_id: int, reason: str) -> None:
         """Flag an already-scraped job as rejected before screening."""
@@ -1198,11 +1359,14 @@ class DatabaseManager:
         exclude_german: bool = True,
         german_ratio_threshold: float = 0.50,
     ) -> list[int]:
+        # Wide-search jobs are never screened automatically; they are only
+        # screened on demand from the Web UI.
         conditions = [
             "j.scraped = 1",
             "sr.id IS NULL",
             "j.prefilter_reason IS NULL",
             "j.batch_job_id IS NULL",
+            "j.search_scope = 'local'",
         ]
         if auto_only:
             if exclude_german:
@@ -1560,7 +1724,7 @@ class DatabaseManager:
                     SUM(CASE WHEN scraped = -1 THEN 1 ELSE 0 END) AS details_error,
                     SUM(CASE WHEN is_selected = 1 THEN 1 ELSE 0 END) AS screen_pass,
                     SUM(CASE WHEN is_selected = 0 AND cv_match_score IS NOT NULL THEN 1 ELSE 0 END) AS screen_fail,
-                    SUM(CASE WHEN scraped = 1 AND cv_match_score IS NULL AND prefilter_reason IS NULL AND batch_job_id IS NULL THEN 1 ELSE 0 END) AS screen_pending,
+                    SUM(CASE WHEN scraped = 1 AND cv_match_score IS NULL AND prefilter_reason IS NULL AND batch_job_id IS NULL AND search_scope = 'local' THEN 1 ELSE 0 END) AS screen_pending,
                     SUM(CASE WHEN batch_job_id IS NOT NULL AND cv_match_score IS NULL THEN 1 ELSE 0 END) AS screen_in_flight,
                     SUM(CASE WHEN prefilter_reason IS NOT NULL THEN 1 ELSE 0 END) AS prefiltered_total,
                     SUM(CASE WHEN application_status = 'expired' THEN 1 ELSE 0 END) AS expired_count,
@@ -1651,6 +1815,7 @@ class DatabaseManager:
                     SELECT COUNT(*) FROM jobs j
                     WHERE j.scraped = 1 AND j.cv_match_score IS NULL
                       AND j.prefilter_reason IS NULL AND j.batch_job_id IS NULL
+                      AND j.search_scope = 'local'
                       AND {auto_cond} {where_date}
                 """)
                 screen_pending_auto = cur.fetchone()[0] or 0
@@ -1874,6 +2039,8 @@ class DatabaseManager:
         screened_filter: str = "",
         language_filter: str = "",
         selected_filter: str = "",
+        scope: str = "local",
+        max_drive_minutes: int | None = None,
     ) -> list[tuple[str, int]]:
         """Return (company_name, job_count) sorted by count desc.
 
@@ -1888,7 +2055,12 @@ class DatabaseManager:
         conditions: list[str] = ["j.is_selected = 1" if selected_only else "j.scraped = 1"]
         conditions.append("j.company_name IS NOT NULL")
         conditions.append("j.company_name != ''")
-        params: list = []
+        conditions.append("j.search_scope = ?")
+        params: list = [scope]
+
+        if max_drive_minutes is not None:
+            conditions.append("dt.minutes IS NOT NULL AND dt.minutes <= ?")
+            params.append(max_drive_minutes)
 
         if min_match is not None:
             conditions.append("j.cv_match_score >= ?")
@@ -1990,6 +2162,7 @@ class DatabaseManager:
 
         where = " AND ".join(conditions)
         join = "LEFT JOIN cover_letters cl ON j.job_id = cl.job_id AND cl.generation_status = 1" if cl_ready else ""
+        join += " LEFT JOIN drive_times dt ON dt.city_key = j.location_key"
         limit_clause = f" LIMIT {int(limit)}" if limit is not None else ""
 
         with self._cursor() as cur:
@@ -2026,6 +2199,7 @@ class DatabaseManager:
         prefilter_filter: str = "",
         size_filter: str = "",
         language_filter: str = "",
+        scope: str = "local",
     ) -> tuple[list[SelectedJobRow], int]:
         """Return paginated AI-selected jobs with optional filters.
 
@@ -2034,9 +2208,10 @@ class DatabaseManager:
         """
         sort_col = sort_by if sort_by in _SORTABLE_FIELDS else "cv_match_score"
         sort_order = "ASC" if sort_dir.upper() == "ASC" else "DESC"
+        sort_expr = f"j.{sort_col}"
 
-        conditions: list[str] = ["j.is_selected = 1"]
-        params: list = []
+        conditions: list[str] = ["j.is_selected = 1", "j.search_scope = ?"]
+        params: list = [scope]
 
         if min_match is not None:
             conditions.append("j.cv_match_score >= ?")
@@ -2132,6 +2307,7 @@ class DatabaseManager:
             cur.execute(f"""
                 SELECT COUNT(*) FROM jobs j
                 {count_join}
+                LEFT JOIN drive_times dt ON dt.city_key = j.location_key
                 WHERE {where}
             """, params)
             total: int = cur.fetchone()[0]
@@ -2154,11 +2330,14 @@ class DatabaseManager:
                     j.recruiter_message, j.recruiter_message_kind,
                     j.recruiter_message_at,
                     j.detected_language, j.german_stopword_ratio,
-                    j.assistant_chat_file
+                    j.assistant_chat_file,
+                    j.search_scope, j.location_key,
+                    dt.minutes AS drive_minutes, dt.source AS drive_source
                 FROM jobs j
                 {cl_join}
+                LEFT JOIN drive_times dt ON dt.city_key = j.location_key
                 WHERE {where}
-                ORDER BY j.{sort_col} {sort_order}
+                ORDER BY {sort_expr} {sort_order}
                 LIMIT ? OFFSET ?
             """, params + [limit, offset])
             return [SelectedJobRow(**dict(row)) for row in cur.fetchall()], total
@@ -2181,9 +2360,12 @@ class DatabaseManager:
                     j.recruiter_message, j.recruiter_message_kind,
                     j.recruiter_message_at,
                     j.detected_language, j.german_stopword_ratio,
-                    j.assistant_chat_file
+                    j.assistant_chat_file,
+                    j.search_scope, j.location_key,
+                    dt.minutes AS drive_minutes, dt.source AS drive_source
                 FROM jobs j
                 LEFT JOIN cover_letters cl ON j.job_id = cl.job_id AND cl.generation_status = 1
+                LEFT JOIN drive_times dt ON dt.city_key = j.location_key
                 WHERE j.job_id = ?
             """, (job_id,))
             row = cur.fetchone()
@@ -2243,16 +2425,28 @@ class DatabaseManager:
         screened_filter: str = "",
         language_filter: str = "",
         selected_filter: str = "",
+        scope: str = "local",
+        max_drive_minutes: int | None = None,
     ) -> tuple[list[SelectedJobRow], int]:
         """Return paginated scraped jobs (selected or not) with optional filters.
 
         Returns (rows, total_count).  description is omitted from list rows.
         """
-        sort_col = sort_by if sort_by in _SORTABLE_FIELDS else "listedAt"
+        if sort_by in _SORT_EXPRESSIONS:
+            sort_expr = _SORT_EXPRESSIONS[sort_by]
+        else:
+            sort_expr = f"j.{sort_by if sort_by in _SORTABLE_FIELDS else 'listedAt'}"
         sort_order = "ASC" if sort_dir.upper() == "ASC" else "DESC"
+        # Unknown drive times sort last whichever way the column is ordered.
+        if sort_expr == "dt.minutes":
+            sort_expr = "dt.minutes IS NULL, dt.minutes"
 
-        conditions: list[str] = ["j.scraped = 1"]
-        params: list = []
+        conditions: list[str] = ["j.scraped = 1", "j.search_scope = ?"]
+        params: list = [scope]
+
+        if max_drive_minutes is not None:
+            conditions.append("dt.minutes IS NOT NULL AND dt.minutes <= ?")
+            params.append(max_drive_minutes)
 
         if min_match is not None:
             conditions.append("j.cv_match_score >= ?")
@@ -2360,6 +2554,7 @@ class DatabaseManager:
             cur.execute(f"""
                 SELECT COUNT(*) FROM jobs j
                 {count_join}
+                LEFT JOIN drive_times dt ON dt.city_key = j.location_key
                 WHERE {where}
             """, params)
             total: int = cur.fetchone()[0]
@@ -2382,11 +2577,14 @@ class DatabaseManager:
                     j.recruiter_message, j.recruiter_message_kind,
                     j.recruiter_message_at,
                     j.detected_language, j.german_stopword_ratio,
-                    j.assistant_chat_file
+                    j.assistant_chat_file,
+                    j.search_scope, j.location_key,
+                    dt.minutes AS drive_minutes, dt.source AS drive_source
                 FROM jobs j
                 {cl_join}
+                LEFT JOIN drive_times dt ON dt.city_key = j.location_key
                 WHERE {where}
-                ORDER BY j.{sort_col} {sort_order}
+                ORDER BY {sort_expr} {sort_order}
                 LIMIT ? OFFSET ?
             """, params + [limit, offset])
             return [SelectedJobRow(**dict(row)) for row in cur.fetchall()], total

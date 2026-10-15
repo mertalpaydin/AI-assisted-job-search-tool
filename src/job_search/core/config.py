@@ -16,6 +16,10 @@ class LocationConfig(BaseModel):
     geo_id: str
     name: str
     work_type: str | None = None  # "remote" | "onsite" | "hybrid" | None = any
+    # "local" jobs are auto-screened and listed in the main views; "wide" jobs
+    # come from search.wide and are listed separately. Set by the search
+    # worker, not in config.yaml.
+    scope: str = "local"
 
 
 class RateLimitConfig(BaseModel):
@@ -66,6 +70,34 @@ class PrefilterConfig(BaseModel):
     reject_fluent_german: bool = True
 
 
+def _coerce_keyword_list(value: Any) -> Any:
+    """Accept plain strings as well as mappings, so older configs keep working."""
+    if not isinstance(value, list):
+        return value
+    return [{"term": v} if isinstance(v, str) else v for v in value]
+
+
+class WideSearchConfig(BaseModel):
+    """A second, broader search whose jobs are kept apart from the local ones.
+
+    Jobs found here are stored with search_scope='wide': details and language
+    detection run as usual, but they are never queued for automated screening.
+    They are listed on their own page in the Web UI. A job the local search
+    also finds belongs to the local scope.
+    """
+
+    enabled: bool = False
+    geo_id: str = "101282230"  # Germany
+    name: str = "Germany"
+    keywords: list[KeywordConfig] = []
+    max_pages: int = 3  # default per term; a term's own max_pages still wins
+
+    @field_validator("keywords", mode="before")
+    @classmethod
+    def _coerce_keywords(cls, value: Any) -> Any:
+        return _coerce_keyword_list(value)
+
+
 class SearchConfig(BaseModel):
     keywords: list[KeywordConfig]
     locations: list[LocationConfig]
@@ -74,14 +106,12 @@ class SearchConfig(BaseModel):
     title_filter: TitleFilterConfig = Field(default_factory=TitleFilterConfig)
     prefilter: PrefilterConfig = Field(default_factory=PrefilterConfig)
     blocked_companies: list[str] = []  # company names to skip entirely (case-insensitive)
+    wide: WideSearchConfig = Field(default_factory=WideSearchConfig)
 
     @field_validator("keywords", mode="before")
     @classmethod
     def _coerce_keywords(cls, value: Any) -> Any:
-        """Accept plain strings as well as mappings, so older configs keep working."""
-        if not isinstance(value, list):
-            return value
-        return [{"term": v} if isinstance(v, str) else v for v in value]
+        return _coerce_keyword_list(value)
 
 
 class ScreeningModelConfig(BaseModel):
@@ -295,6 +325,28 @@ class ExportConfig(BaseModel):
     pdf_dir: str = "data/export"
 
 
+class DriveTimeConfig(BaseModel):
+    """Approximate driving time from home to a job's city.
+
+    Geocoding uses OpenStreetMap Nominatim and routing the public OSRM server.
+    Both are free and keyless; results are cached per city in jobs.db, so each
+    city costs two requests once.
+    """
+
+    enabled: bool = True
+    origin: str = "Bad Nauheim, Germany"
+    # OSRM reports free-flow time; real trips run longer.
+    traffic_factor: float = 1.05
+    # Nominatim's usage policy requires an identifying User-Agent.
+    user_agent: str = "ai-assisted-job-search-tool/1.0 (personal use)"
+    nominatim_url: str = "https://nominatim.openstreetmap.org/search"
+    osrm_url: str = "https://router.project-osrm.org/route/v1/driving"
+    timeout_seconds: float = 15.0
+    # Cities to resolve at the start of a details stage. Nominatim allows one
+    # request per second, so this keeps a backlog from stalling a run.
+    backfill_per_run: int = 50
+
+
 class Config(BaseModel):
     search: SearchConfig
     auth: AuthConfig = Field(default_factory=AuthConfig)
@@ -311,6 +363,7 @@ class Config(BaseModel):
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     web: WebUIConfig = Field(default_factory=WebUIConfig)
     export: ExportConfig = Field(default_factory=ExportConfig)
+    drive_time: DriveTimeConfig = Field(default_factory=DriveTimeConfig)
 
 
 # ---------------------------------------------------------------------------
