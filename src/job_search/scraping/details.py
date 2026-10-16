@@ -9,7 +9,7 @@ import requests
 from loguru import logger
 
 from job_search.core.config import Config
-from job_search.core.database import DatabaseManager, is_auto_screen_eligible
+from job_search.core.database import DatabaseManager, is_auto_screen_eligible, is_fully_remote
 from job_search.core.prefilter import DetailsPrefilter
 from job_search.core.state import ShutdownCoordinator
 from job_search.scraping.auth import make_headers
@@ -284,6 +284,15 @@ class DetailsWorker:
             self._db.mark_prefiltered(job_id, reason)
             logger.debug("Prefiltered ({}) after details: job {}", reason, job_id)
             return
+
+        # A fully remote job needs no commute, so it belongs to the local
+        # scope whichever search found it, and goes through the usual
+        # auto-screen gate below.
+        if self._db.get_job_scope(job_id) == "wide" and is_fully_remote(
+            fields.get("workplaceTypes"), fields.get("workRemoteAllowed"),
+        ):
+            self._db.promote_to_local(job_id)
+            logger.debug("Wide-search job {} is remote — moved to local scope", job_id)
 
         # Wide-search jobs get a drive time and stop here: they are screened
         # only on demand from the Web UI, never by the pipeline.

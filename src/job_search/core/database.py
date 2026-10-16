@@ -473,6 +473,23 @@ _SORTABLE_FIELDS: frozenset[str] = frozenset({
     "archetype",
 })
 
+# LinkedIn workplace type 2 is "Remote" (1 on-site, 3 hybrid). Older rows
+# without workplaceTypes fall back to the workRemoteAllowed flag.
+REMOTE_JOB_SQL = (
+    "(workplaceTypes LIKE '%fs_workplaceType:2%' "
+    "OR ((workplaceTypes IS NULL OR workplaceTypes = '[]') AND workRemoteAllowed = 1))"
+)
+
+
+def is_fully_remote(workplace_types: Any, work_remote_allowed: Any) -> bool:
+    """Python twin of REMOTE_JOB_SQL, for a freshly fetched job."""
+    types = workplace_types if isinstance(workplace_types, list) else (
+        json.loads(workplace_types) if isinstance(workplace_types, str) and workplace_types else [])
+    if types:
+        return any(str(t).endswith("fs_workplaceType:2") for t in types)
+    return bool(work_remote_allowed)
+
+
 # Sort keys that are not plain jobs columns, mapped to their SQL expression.
 _SORT_EXPRESSIONS: dict[str, str] = {
     "drive_minutes": "dt.minutes",
@@ -618,6 +635,24 @@ class DatabaseManager:
         self._migrate_v15(conn)
         self._migrate_v16(conn)
         self._migrate_v17(conn)
+        self._migrate_v18(conn)
+
+    def _migrate_v18(self, conn: sqlite3.Connection) -> None:
+        """Move fully remote wide-search jobs to the local scope.
+
+        A remote job needs no commute, so the wide view (chosen by drive time)
+        is the wrong home for it. New jobs are moved by the details worker;
+        this catches the ones scraped before that rule existed. Runs on every
+        open but is a single indexed UPDATE that matches nothing once done.
+        """
+        try:
+            cur = conn.execute(f"UPDATE jobs SET search_scope = 'local' "
+                               f"WHERE search_scope = 'wide' AND {REMOTE_JOB_SQL}")
+            conn.commit()
+            if cur.rowcount:
+                logger.info("Moved {} remote wide-search job(s) to the local scope", cur.rowcount)
+        except sqlite3.OperationalError:
+            pass
 
     def _migrate_v17(self, conn: sqlite3.Connection) -> None:
         """Add the search scope, a normalized city key and the drive-time cache.

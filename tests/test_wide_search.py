@@ -353,3 +353,58 @@ class TestWideWeb:
         assert db.get_selected_job(73).drive_minutes == 170
         html = client.get("/jobs/73").get_data(as_text=True)
         assert "2h50 drive" in html and "Germany search" in html
+
+
+# ---------------------------------------------------------------------------
+# Remote jobs belong to the local scope
+# ---------------------------------------------------------------------------
+
+REMOTE = ["urn:li:fs_workplaceType:2"]
+HYBRID = ["urn:li:fs_workplaceType:3"]
+
+
+class TestRemoteRule:
+    @pytest.mark.parametrize("types,flag,expected", [
+        (REMOTE, 0, True),
+        (HYBRID, 1, False),
+        ('["urn:li:fs_workplaceType:2"]', None, True),
+        ([], 1, True),
+        (None, 0, False),
+    ])
+    def test_is_fully_remote(self, types, flag, expected) -> None:
+        from job_search.core.database import is_fully_remote
+        assert is_fully_remote(types, flag) is expected
+
+    def test_details_moves_remote_wide_job_to_local_and_queues_it(self, db, monkeypatch) -> None:
+        fields = TestDetailsWide()._fields("Germany")
+        fields.update(workplaceTypes=REMOTE, workRemoteAllowed=True)
+        monkeypatch.setattr(details_mod, "fetch_job_details", lambda *a, **k: fields)
+        monkeypatch.setattr(details_mod.drive_time, "ensure", lambda *a, **k: pytest.fail("no lookup"))
+        db.insert_job(80, "Procurement", "101282230", scope="wide")
+        w, screening_q = TestDetailsWide()._worker(db)
+        w._fetch_and_save(80)
+        assert db.get_job_scope(80) == "local"
+        assert screening_q.get_nowait() == 80
+
+    def test_hybrid_wide_job_stays_wide(self, db, monkeypatch) -> None:
+        fields = TestDetailsWide()._fields("Bavaria, Germany")
+        fields.update(workplaceTypes=HYBRID, workRemoteAllowed=False)
+        monkeypatch.setattr(details_mod, "fetch_job_details", lambda *a, **k: fields)
+        monkeypatch.setattr(details_mod.drive_time, "ensure", lambda *a, **k: None)
+        db.insert_job(81, "Procurement", "101282230", scope="wide")
+        w, screening_q = TestDetailsWide()._worker(db)
+        w._fetch_and_save(81)
+        assert db.get_job_scope(81) == "wide"
+        assert screening_q.empty()
+
+    def test_migration_moves_existing_remote_wide_jobs(self, tmp_path) -> None:
+        path = tmp_path / "jobs.db"
+        db = DatabaseManager(str(path))
+        for jid, types in ((90, REMOTE), (91, HYBRID)):
+            db.insert_job(jid, "kw", "101282230", scope="wide")
+            db.update_job_details(jid, {"workplaceTypes": types})
+        db.close()
+        db = DatabaseManager(str(path))
+        assert db.get_job_scope(90) == "local"
+        assert db.get_job_scope(91) == "wide"
+        db.close()
