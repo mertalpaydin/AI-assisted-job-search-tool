@@ -193,8 +193,13 @@ class DetailsWorker:
         shutdown: ShutdownCoordinator,
         details_queue: queue.Queue,
         screening_queue: queue.Queue,
+        promoted_remote: set[int] | None = None,
     ) -> None:
         self._config = config
+        # Wide-search jobs this run moved to the local scope for being remote.
+        # Shared with the coordinator, which batch-screens them at the end of
+        # a run that has no screening stage of its own.
+        self._promoted_remote = promoted_remote if promoted_remote is not None else set()
         self._session = session
         self._headers = make_headers(session)
         self._db = db
@@ -292,6 +297,7 @@ class DetailsWorker:
             fields.get("workplaceTypes"), fields.get("workRemoteAllowed"),
         ):
             self._db.promote_to_local(job_id)
+            self._promoted_remote.add(job_id)
             logger.debug("Wide-search job {} is remote — moved to local scope", job_id)
 
         # Wide-search jobs get a drive time and stop here: they are screened

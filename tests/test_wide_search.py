@@ -408,3 +408,61 @@ class TestRemoteRule:
         assert db.get_job_scope(90) == "local"
         assert db.get_job_scope(91) == "wide"
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# End-of-run batch for remote jobs moved out of the wide scope
+# ---------------------------------------------------------------------------
+
+class TestPromotedRemoteBatch:
+    def _coordinator(self, db, stages, promoted):
+        from job_search.orchestration.coordinator import JobSearchCoordinator
+        c = object.__new__(JobSearchCoordinator)
+        c._db = db
+        c._stages = set(stages)
+        c._config = _config()
+        c._config.screening.backend = "gemini"
+        c._config.screening.auto_screen.allow_unknown_size = True
+        c._secrets = SimpleNamespace(gemini_api_keys=["k"])
+        c._promoted_remote = set(promoted)
+        c._submitted = []
+        c._submit_batch = lambda pending, key: c._submitted.append(list(pending)) or True
+        return c
+
+    def _remote_local(self, db, job_id, lang="en"):
+        db.insert_job(job_id, "Procurement", "101282230")
+        db.update_job_details(job_id, {"title": "Remote Buyer", "company_name": "Co",
+                                       "detected_language": lang,
+                                       "german_stopword_ratio": 0.9 if lang == "de" else 0.0})
+
+    def test_search_run_batches_gate_passing_promoted_jobs(self, db) -> None:
+        self._remote_local(db, 1)
+        self._remote_local(db, 2, lang="de")      # held back by the gate
+        self._remote_local(db, 3)                 # not promoted this run
+        c = self._coordinator(db, {"search", "details"}, {1, 2})
+        c._batch_promoted_remote()
+        assert c._submitted == [[1]]
+
+    def test_run_with_screen_stage_leaves_them_to_normal_screening(self, db) -> None:
+        self._remote_local(db, 1)
+        c = self._coordinator(db, {"search", "details", "screen"}, {1})
+        c._batch_promoted_remote()
+        assert c._submitted == []
+
+    def test_nothing_promoted_submits_nothing(self, db) -> None:
+        c = self._coordinator(db, {"search", "details"}, set())
+        c._batch_promoted_remote()
+        assert c._submitted == []
+
+    def test_details_worker_records_promotion(self, db, monkeypatch) -> None:
+        fields = TestDetailsWide()._fields("Germany")
+        fields.update(workplaceTypes=REMOTE, workRemoteAllowed=True)
+        monkeypatch.setattr(details_mod, "fetch_job_details", lambda *a, **k: fields)
+        db.insert_job(85, "Procurement", "101282230", scope="wide")
+        promoted: set[int] = set()
+        cfg = _config()
+        w = details_mod.DetailsWorker(cfg, MagicMock(cookies=MagicMock(get=lambda *_: "x")), db,
+                                      MagicMock(), queue.Queue(), queue.Queue(),
+                                      promoted_remote=promoted)
+        w._fetch_and_save(85)
+        assert promoted == {85}

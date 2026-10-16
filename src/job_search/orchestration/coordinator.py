@@ -115,6 +115,9 @@ class JobSearchCoordinator:
         # only thing that moves screening work forward.
         self._batch_routed = False
         self._last_batch_poll = 0.0
+        # Remote wide-search jobs the details workers moved to the local scope
+        # during this run. See _batch_promoted_remote.
+        self._promoted_remote: set[int] = set()
 
         # Queues
         self._details_queue: queue.Queue = queue.Queue()
@@ -439,6 +442,7 @@ class JobSearchCoordinator:
                     shutdown=self._shutdown,
                     details_queue=self._details_queue,
                     screening_queue=self._screening_queue,
+                    promoted_remote=self._promoted_remote,
                 )
                 self._spawn(f"details-{i}", worker.run)
 
@@ -710,6 +714,39 @@ class JobSearchCoordinator:
         # visible to get_jobs_pending_screening().
         if self._batch_routed:
             self._batch_upkeep(final=True)
+        self._batch_promoted_remote()
+
+    def _batch_promoted_remote(self) -> None:
+        """Batch-screen the remote jobs this run moved out of the wide scope.
+
+        They become ordinary local jobs, but a search-and-details run has no
+        screening stage, so without this they would wait for the next
+        scheduled screening leg. Only jobs that pass the auto-screen gate are
+        sent, exactly as for any other local job; a run that screens for
+        itself already covers them, so this applies only when it does not.
+        """
+        if "screen" in self._stages or not self._promoted_remote:
+            return
+        if self._config.screening.backend != "gemini":
+            return
+        api_keys = self._secrets.gemini_api_keys
+        if not api_keys:
+            logger.warning("No Gemini API key: {} remote job(s) left for the next screening run",
+                           len(self._promoted_remote))
+            return
+        try:
+            eligible = set(self._get_pipeline_pending_screening())
+            pending = [jid for jid in sorted(self._promoted_remote) if jid in eligible]
+            held = len(self._promoted_remote) - len(pending)
+            logger.info(
+                "Remote jobs moved from the wide search: {} to batch screening, "
+                "{} held back by the auto-screen gate or already handled",
+                len(pending), held,
+            )
+            if pending:
+                self._submit_batch(pending, api_keys[0])
+        except Exception as exc:
+            logger.warning("Batch for remote wide-search jobs skipped: {}", exc)
 
     def _batch_upkeep(self, final: bool = False) -> None:
         """Collect finished batches, and submit another if enough work waits.
@@ -808,7 +845,17 @@ class JobSearchCoordinator:
         block forever — this prevents that.
         """
         deadline = time.monotonic() + timeout
-        for q in (self._details_queue, self._screening_queue, self._cover_letter_queue):
+        # Only queues with consumers in this run. A search-and-details run
+        # still fills the screening queue, and joining it there waited out the
+        # whole timeout for workers that were never started.
+        consumed = []
+        if "details" in self._stages:
+            consumed.append(self._details_queue)
+        if "screen" in self._stages and not self._batch_routed:
+            consumed.append(self._screening_queue)
+        if "cover-letter" in self._stages:
+            consumed.append(self._cover_letter_queue)
+        for q in consumed:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
