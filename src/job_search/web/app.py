@@ -394,9 +394,13 @@ def jobs():
     )
 
 
+_SEARCH_AREAS = ("local", "wide", "all")
+
+
 @app.route("/jobs/all")
 def jobs_all():
-    return _all_jobs_view(scope="local")
+    area = request.args.get("area", "local").strip()
+    return _all_jobs_view(scope=area if area in _SEARCH_AREAS else "local")
 
 
 @app.route("/wide")
@@ -411,8 +415,9 @@ def jobs_wide():
 
 def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | None = None):
     db = get_db()
-    is_wide = scope == "wide"
-    max_drive_param = request.args.get("md", "").strip() if is_wide else ""
+    is_wide = base_url == "/wide"
+    show_drive = scope != "local"
+    max_drive_param = request.args.get("md", "").strip() if show_drive else ""
     try:
         max_drive_val = int(float(max_drive_param) * 60) if max_drive_param else None
     except ValueError:
@@ -495,7 +500,8 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
     return render_template(
         "jobs.html", jobs=job_list, status_filter=status_filter,
         statuses=APPLICATION_STATUSES, show_all=True,
-        is_wide=is_wide, max_drive=max_drive_param,
+        is_wide=is_wide, show_drive=show_drive, max_drive=max_drive_param,
+        search_area=scope if not is_wide else "", search_area_names=_search_area_names(),
         base_url=base_url, page_title=page_title,
         current_sort=sort_by, current_dir=sort_dir,
         cl_mode=get_cl_mode(),
@@ -526,6 +532,14 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
 @app.route("/jobs/unscreened")
 def jobs_unscreened():
     db = get_db()
+    area = request.args.get("area", "local").strip()
+    scope = area if area in _SEARCH_AREAS else "local"
+    show_drive = scope != "local"
+    max_drive_param = request.args.get("md", "").strip() if show_drive else ""
+    try:
+        max_drive_val = int(float(max_drive_param) * 60) if max_drive_param else None
+    except ValueError:
+        max_drive_val = None
     status_filter  = request.args.get("status", "")
     sort_by        = request.args.get("sort", "created_at")
     sort_dir       = request.args.get("dir", "desc")
@@ -572,6 +586,8 @@ def jobs_unscreened():
         screened_filter=screened_filter,
         language_filter=language_filter,
         limit=200,
+        scope=scope,
+        max_drive_minutes=max_drive_val,
     )
     job_list, total = db.get_all_jobs(
         sort_by=sort_by, sort_dir=sort_dir,
@@ -591,6 +607,8 @@ def jobs_unscreened():
         size_filter=size_filter,
         screened_filter=screened_filter,
         language_filter=language_filter,
+        scope=scope,
+        max_drive_minutes=max_drive_val,
     )
     total_pages = max(1, (total + _PAGE_SIZE - 1) // _PAGE_SIZE)
     distinct_keywords = db.get_distinct_keywords()
@@ -600,6 +618,8 @@ def jobs_unscreened():
         statuses=APPLICATION_STATUSES, show_all=True, is_unscreened=True,
         page_title="Unscreened Jobs",
         base_url="/jobs/unscreened",
+        show_drive=show_drive, max_drive=max_drive_param,
+        search_area=scope, search_area_names=_search_area_names(),
         current_sort=sort_by, current_dir=sort_dir,
         cl_mode=get_cl_mode(),
         search_query=search,
@@ -1370,6 +1390,11 @@ def import_jobs():
         }
 
     return render_template("import_jobs.html", result=result, scope_names=_scope_names())
+
+
+def _search_area_names() -> dict[str, str]:
+    wide = _config.search.wide.name if _config else "Germany"
+    return {"local": "Frankfurt", "wide": f"{wide} (wide)", "all": "Both"}
 
 
 def _scope_names() -> dict[str, str]:

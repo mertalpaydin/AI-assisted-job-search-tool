@@ -12,7 +12,7 @@
                   kw=keyword_filter, ger=german_filter, mm=min_match, at=apply_type,
                   ar=archetype_filter, pf=prefilter_filter, sz=size_filter,
                   sc=screened_filter, lg=language_filter, sel=selected_filter,
-                  md=max_drive) -%}
+                  md=max_drive, ar2=search_area) -%}
   {{ base_url if base_url else ("/jobs/all" if show_all else "/jobs") }}?page={{ p }}&sort={{ s }}&dir={{ d }}
   {%- if st %}&status={{ st }}{% endif %}
   {%- if sq %}&search={{ sq | urlencode }}{% endif %}
@@ -31,6 +31,7 @@
   {%- if lg %}&lang={{ lg }}{% endif %}
   {%- if sel %}&sel={{ sel }}{% endif %}
   {%- if md %}&md={{ md }}{% endif %}
+  {%- if ar2 and ar2 != 'local' %}&area={{ ar2 }}{% endif %}
   {%- for e in ex %}&exc={{ e | urlencode }}{% endfor %}
 {%- endmacro %}
 
@@ -53,7 +54,7 @@
     {{ page_title if page_title else ("All Scraped Jobs" if show_all else "Selected Jobs") }}
     <span class="badge bg-secondary ms-2">{{ total }}</span>
   </h4>
-  {% if status_filter or search_query or remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive %}
+  {% if status_filter or search_query or remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or (search_area and search_area != 'local') %}
   <a href="{{ current_base }}" class="btn btn-sm btn-outline-secondary">
     <i class="bi bi-x me-1"></i>Clear all filters
   </a>
@@ -79,8 +80,24 @@
     <i class="bi bi-wifi-off me-1"></i>Hide remote
   </a>
 
-  {# Max drive time (wide search only) #}
-  {% if is_wide %}
+  {# Search area: which search found the job (All Jobs only) #}
+  {% if search_area %}
+  <div class="dropdown">
+    <button class="btn btn-sm {% if search_area != 'local' %}btn-success{% else %}btn-outline-secondary{% endif %} dropdown-toggle"
+            type="button" data-bs-toggle="dropdown" aria-expanded="false">
+      <i class="bi bi-geo me-1"></i>Search area: {{ search_area_names[search_area] }}
+    </button>
+    <ul class="dropdown-menu p-2 shadow" style="min-width:180px">
+      {% for value, label in search_area_names.items() %}
+      <li><a class="dropdown-item small {% if search_area == value %}active{% endif %}"
+             href="{{ page_url(p=1, ar2=value, md='' if value == 'local' else max_drive) }}">{{ label }}</a></li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {# Max drive time (searches that include the wide one) #}
+  {% if show_drive %}
   <div class="btn-group btn-group-sm" role="group" aria-label="Max drive time">
     {% for hrs in ['2', '2.5', '3', '3.5'] %}
     <a href="{{ page_url(p=1, md='' if max_drive == hrs else hrs) }}"
@@ -603,7 +620,7 @@
         </th>
         <th>{{ sort_link("title", "Job") }}</th>
         <th>{{ sort_link("formattedLocation", "Location") }}</th>
-        {% if is_wide %}
+        {% if show_drive %}
         <th class="text-center">{{ sort_link("drive_minutes", "Drive") }}</th>
         {% endif %}
         <th class="text-center">{{ sort_link("cv_match_score", "Match") }}</th>
@@ -671,11 +688,14 @@
         </td>
         <td>
           <span class="small text-muted">{{ job.formattedLocation or "N/A" }}</span>
+          {% if search_area == 'all' and job.search_scope == 'wide' %}
+          <span class="badge bg-success-subtle text-success ms-1 small border border-success-subtle" title="Found by the wide search">{{ search_area_names['wide'] }}</span>
+          {% endif %}
           {% if job.workRemoteAllowed %}
           <span class="badge bg-success-subtle text-success ms-1 small border border-success-subtle">Remote</span>
           {% endif %}
         </td>
-        {% if is_wide %}
+        {% if show_drive %}
         <td class="text-center">
           {% if job.drive_minutes is not none %}
           <span class="badge bg-{{ job.drive_minutes | drive_badge }}{% if (job.drive_minutes | drive_badge) == 'warning' %} text-dark{% endif %}"

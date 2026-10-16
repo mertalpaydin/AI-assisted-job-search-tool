@@ -2090,8 +2090,10 @@ class DatabaseManager:
         conditions: list[str] = ["j.is_selected = 1" if selected_only else "j.scraped = 1"]
         conditions.append("j.company_name IS NOT NULL")
         conditions.append("j.company_name != ''")
-        conditions.append("j.search_scope = ?")
-        params: list = [scope]
+        params: list = []
+        if scope != "all":
+            conditions.append("j.search_scope = ?")
+            params.append(scope)
 
         if max_drive_minutes is not None:
             conditions.append("dt.minutes IS NOT NULL AND dt.minutes <= ?")
@@ -2476,8 +2478,11 @@ class DatabaseManager:
         if sort_expr == "dt.minutes":
             sort_expr = "dt.minutes IS NULL, dt.minutes"
 
-        conditions: list[str] = ["j.scraped = 1", "j.search_scope = ?"]
-        params: list = [scope]
+        conditions: list[str] = ["j.scraped = 1"]
+        params: list = []
+        if scope != "all":
+            conditions.append("j.search_scope = ?")
+            params.append(scope)
 
         if max_drive_minutes is not None:
             conditions.append("dt.minutes IS NOT NULL AND dt.minutes <= ?")

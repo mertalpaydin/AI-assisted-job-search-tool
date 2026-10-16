@@ -466,3 +466,37 @@ class TestPromotedRemoteBatch:
                                       promoted_remote=promoted)
         w._fetch_and_save(85)
         assert promoted == {85}
+
+
+class TestSearchAreaFilter:
+    def test_all_jobs_area_filter(self, db, client) -> None:
+        _scraped(db, 100, "local", title="Local Role")
+        _scraped(db, 101, "wide", title="Wide Role")
+        html = client.get("/jobs/all").get_data(as_text=True)
+        assert "Local Role" in html and "Wide Role" not in html
+        assert "Search area: Frankfurt" in html
+        html = client.get("/jobs/all?area=wide").get_data(as_text=True)
+        assert "Wide Role" in html and "Local Role" not in html
+        html = client.get("/jobs/all?area=all").get_data(as_text=True)
+        assert "Wide Role" in html and "Local Role" in html
+        assert "Germany (wide)</span>" in html          # row badge on wide jobs
+        assert "area=all" in html                        # filters keep the area
+        assert "Local Role" in client.get("/jobs/all?area=bogus").get_data(as_text=True)
+
+    def test_company_counts_cover_both_areas(self, db) -> None:
+        _scraped(db, 102, "local")
+        _scraped(db, 103, "wide")
+        assert dict(db.get_company_counts(scope="all")) == {"Co 102": 1, "Co 103": 1}
+        assert db.get_all_jobs(scope="all")[1] == 2
+
+    def test_unscreened_area_filter(self, db, client) -> None:
+        _scraped(db, 110, "local", title="Local Unscreened")
+        _scraped(db, 111, "wide", title="Wide Unscreened")
+        db.upsert_drive_time("wesel|north rhine-westphalia", "Wesel", 175)
+        html = client.get("/jobs/unscreened").get_data(as_text=True)
+        assert "Local Unscreened" in html and "Wide Unscreened" not in html
+        html = client.get("/jobs/unscreened?area=wide").get_data(as_text=True)
+        assert "Wide Unscreened" in html and "Local Unscreened" not in html and "2h55" in html
+        assert "/jobs/unscreened?page=" in html and "area=wide" in html
+        html = client.get("/jobs/unscreened?area=all&md=2").get_data(as_text=True)
+        assert "Wide Unscreened" not in html             # 2h55 is over the 2h limit
