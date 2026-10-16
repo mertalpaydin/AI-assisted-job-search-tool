@@ -500,3 +500,31 @@ class TestSearchAreaFilter:
         assert "/jobs/unscreened?page=" in html and "area=wide" in html
         html = client.get("/jobs/unscreened?area=all&md=2").get_data(as_text=True)
         assert "Wide Unscreened" not in html             # 2h55 is over the 2h limit
+
+
+class TestStopAfterEmptyPages:
+    def _run(self, db, stop_after: int) -> int:
+        for jid in range(1, 501):
+            db.insert_job(jid, "kw", "geo", scope="wide")
+        pages = [[(p * 100) + i + 1 for i in range(100)] for p in range(5)]
+        pages.append([9001])                          # page 6: one unseen job
+        resps = []
+        for ids in pages:
+            r = MagicMock(status_code=200)
+            r.json.return_value = {"included": [
+                {"$type": "com.linkedin.voyager.dash.jobs.JobPostingCard",
+                 "jobPostingUrn": f"urn:li:fsd_jobPosting:{j}", "jobPostingTitle": "T"} for j in ids]}
+            resps.append(r)
+        w, _ = _search_worker(db, [])
+        w._session.get = MagicMock(side_effect=resps)
+        w._config.search.stop_after_empty_pages = stop_after
+        w._default_max_pages = 6
+        return w._search_once(KeywordConfig(term="kw"),
+                              LocationConfig(geo_id="101282230", name="Germany", scope="wide"))
+
+    def test_default_stops_after_three_known_pages(self, db) -> None:
+        assert self._run(db, 3) == 0
+
+    def test_backfill_pages_past_known_jobs(self, db) -> None:
+        assert self._run(db, 10) == 1
+        assert db.get_job_scope(9001) == "wide"

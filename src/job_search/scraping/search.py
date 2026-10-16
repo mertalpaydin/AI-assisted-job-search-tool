@@ -245,7 +245,7 @@ class SearchWorker:
 
             if new_in_page == 0:
                 consecutive_empty += 1
-                if consecutive_empty >= 3:
+                if consecutive_empty >= self._config.search.stop_after_empty_pages:
                     break
             else:
                 consecutive_empty = 0

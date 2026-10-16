@@ -103,6 +103,11 @@ class SearchConfig(BaseModel):
     locations: list[LocationConfig]
     rate_limits: RateLimitConfig = Field(default_factory=RateLimitConfig)
     max_pages: int = 5  # pages of 100 results each, per keyword+location
+    # Stop paging a term after this many pages in a row with nothing new.
+    # Results are newest first, so on a daily run that point is where
+    # yesterday's intake begins. Raise it for a one-off backfill, which has to
+    # page past known jobs to reach older ones.
+    stop_after_empty_pages: int = Field(default=3, ge=1)
     title_filter: TitleFilterConfig = Field(default_factory=TitleFilterConfig)
     prefilter: PrefilterConfig = Field(default_factory=PrefilterConfig)
     blocked_companies: list[str] = []  # company names to skip entirely (case-insensitive)
