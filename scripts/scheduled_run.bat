@@ -40,6 +40,8 @@ cd /d "%~dp0.."
 set MODE=%~1
 if "%MODE%"=="" set MODE=daily
 
+title JobSearch [%MODE%]
+
 if /i "%MODE%"=="daily" (
     uv run job-search run --resume --scheduled --once-daily scrape --max-runtime 1 -s search -s details
     uv run job-search run --resume --scheduled --once-daily screen-cl --max-runtime 2 -s details -s screen -s cover-letter

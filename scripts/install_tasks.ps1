@@ -26,6 +26,7 @@ if (-not $isAdmin) {
 
 $repo = Split-Path -Parent $PSScriptRoot
 $bat  = Join-Path $repo "scripts\scheduled_run.bat"
+$vbs  = Join-Path $repo "scripts\run_minimized.vbs"
 $prefix = "JobSearch"
 
 # "daily" runs scraping and then screening+cover-letters back to back in one
@@ -110,7 +111,8 @@ function New-Trigger($spec) {
 $user = $env:USERNAME
 
 foreach ($t in $tasks) {
-    $action  = New-ScheduledTaskAction -Execute $bat -Argument $t.Mode -WorkingDirectory $repo
+    # Launch via run_minimized.vbs so the task starts minimized on the taskbar without popping up or stealing focus
+    $action  = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$vbs`" `"$bat`" $($t.Mode)" -WorkingDirectory $repo
     $trigger = New-Trigger $t.Trigger
     try {
         Register-ScheduledTask -TaskName $t.Name -Action $action -Trigger $trigger `
