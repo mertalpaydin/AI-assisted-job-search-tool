@@ -335,19 +335,42 @@ def mark_ran_today(path: str, name: str) -> None:
         logger.warning("Could not record run marker {}: {}", name, exc)
 
 
+def ran_this_cycle(path: str, name: str, cycle: str = "daily") -> bool:
+    """True when ``name`` already completed a run for the current cycle.
+
+    cycle="daily": completed on today's calendar date.
+    cycle="weekly_sunday": completed on or after the most recent Sunday (local date).
+    """
+    raw = _read_run_markers(path).get(name)
+    if not raw:
+        return False
+    try:
+        last_date = datetime.fromisoformat(str(raw)).date()
+        today = _now().date()
+        if cycle == "daily":
+            return last_date == today
+        elif cycle == "weekly_sunday":
+            # (weekday() + 1) % 7 maps: Sunday -> 0, Monday -> 1, ..., Saturday -> 6
+            days_since_sunday = (today.weekday() + 1) % 7
+            most_recent_sunday = today - timedelta(days=days_since_sunday)
+            return last_date >= most_recent_sunday
+        return False
+    except ValueError:
+        return False
+
+
 def ran_today(path: str, name: str) -> bool:
     """True when ``name`` already completed a run on today's date.
 
     Local calendar date, not a 24h window: the intent is "today's scrape has
     happened", so a run at 23:50 should not suppress tomorrow morning's.
     """
-    raw = _read_run_markers(path).get(name)
-    if not raw:
-        return False
-    try:
-        return datetime.fromisoformat(str(raw)).date() == _now().date()
-    except ValueError:
-        return False
+    return ran_this_cycle(path, name, cycle="daily")
+
+
+def ran_this_week(path: str, name: str) -> bool:
+    """True when ``name`` already completed a run during the current weekly cycle (since most recent Sunday)."""
+    return ran_this_cycle(path, name, cycle="weekly_sunday")
 
 
 # ---------------------------------------------------------------------------

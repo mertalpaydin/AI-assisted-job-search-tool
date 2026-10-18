@@ -892,6 +892,7 @@ def web(config: str, host: str, port: int, debug: bool) -> None:
 @click.option("--location", "-l", default=None, help="Override search location (default: location from config)")
 @click.option("--limit", type=int, default=30, show_default=True, help="Max results per query per provider")
 @click.option("--scheduled", is_flag=True, default=False, help="Mark as a scheduled run")
+@click.option("--once-weekly", is_flag=True, default=False, help="Skip if already ran for the current week")
 @click.option("--log-level", default=None, help="Override log level (DEBUG, INFO, WARNING, ERROR)")
 def external_search(
     config: str,
@@ -900,6 +901,7 @@ def external_search(
     location: str | None,
     limit: int,
     scheduled: bool,
+    once_weekly: bool,
     log_level: str | None,
 ) -> None:
     """Search external job portals (Indeed, Arbeitsagentur, SerpApi, RapidAPI)."""
@@ -932,6 +934,11 @@ def external_search(
             click.echo(f"Schedule is paused ({remaining} remaining). Exiting.")
             return
 
+    if once_weekly and runcontrol.ran_this_week(cfg.execution.run_marker_file, "external-search"):
+        logger.info("'external-search' already completed for this week — nothing to catch up")
+        click.echo("'external-search' already ran this week. Exiting.")
+        return
+
     if not provider:
         providers_list = list(DEFAULT_PROVIDERS)
     elif "all" in provider:
@@ -953,6 +960,10 @@ def external_search(
         location_override=location,
         limit_per_search=limit,
     )
+
+    if once_weekly or scheduled:
+        runcontrol.mark_ran_today(cfg.execution.run_marker_file, "external-search")
+        logger.info("Recorded 'external-search' as completed for today")
 
     click.echo("\n" + "=" * 45)
     click.echo("EXTERNAL SEARCH SUMMARY")

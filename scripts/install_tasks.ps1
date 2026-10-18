@@ -38,11 +38,13 @@ $prefix = "JobSearch"
 # recover it. All daily triggers are guarded by --once-daily, so whichever gets
 # there first does the work and the others exit immediately.
 $tasks = @(
-    @{ Name = "$prefix-Daily";      Mode = "daily";    Trigger = "Daily 07:00" },
-    @{ Name = "$prefix-WakeResume"; Mode = "daily";    Trigger = "AtResume" },
-    @{ Name = "$prefix-Catchup";    Mode = "daily";    Trigger = "AtLogOn" },
-    @{ Name = "$prefix-Collect";    Mode = "collect";   Trigger = "Daily 08:00, 20:00" },
-    @{ Name = "$prefix-External";   Mode = "external";  Trigger = "Weekly Sunday 08:00" }
+    @{ Name = "$prefix-Daily";              Mode = "daily";    Trigger = "Daily 07:00" },
+    @{ Name = "$prefix-WakeResume";         Mode = "daily";    Trigger = "AtResume" },
+    @{ Name = "$prefix-Catchup";            Mode = "daily";    Trigger = "AtLogOn" },
+    @{ Name = "$prefix-Collect";            Mode = "collect";   Trigger = "Daily 08:00, 20:00" },
+    @{ Name = "$prefix-External";           Mode = "external";  Trigger = "Weekly Sunday 08:00" },
+    @{ Name = "$prefix-External-WakeResume"; Mode = "external"; Trigger = "AtResume 4" },
+    @{ Name = "$prefix-External-Catchup";    Mode = "external"; Trigger = "AtLogOn 7" }
 )
 
 # Remove orphaned JobSearch-* tasks, but leave currently active ones in place
@@ -82,24 +84,24 @@ function New-Trigger($spec) {
             return $t
         }
         "AtLogOn" {
-            # Five minutes after logon, so it is not competing with everything
-            # else Windows starts. --once-daily makes it a no-op on any day the
-            # 07:00 trigger already did the work.
+            # Five minutes after logon (or custom minutes), so it is not competing with everything
+            # else Windows starts. --once-daily / --once-weekly makes it a no-op once done.
+            $delayMinutes = if ($parts.Length -gt 1) { [int]$parts[1] } else { 5 }
             $t = New-ScheduledTaskTrigger -AtLogOn
-            $t.Delay = "PT5M"
+            $t.Delay = "PT$($delayMinutes)M"
             return $t
         }
         "AtResume" {
-            # Two minutes after waking from sleep or hibernation (S4 / Modern Standby),
-            # allowing network (Wi-Fi) to reconnect.
+            # Delay in minutes (default 2), allowing network (Wi-Fi) to reconnect.
             # Event ID 1: Microsoft-Windows-Power-Troubleshooter (returned from low power state / hibernation)
             # Event ID 107/507: Microsoft-Windows-Kernel-Power (resumed from sleep / exiting Modern Standby)
+            $delayMinutes = if ($parts.Length -gt 1) { [int]$parts[1] } else { 2 }
             $class = Get-CimClass -Namespace "Root/Microsoft/Windows/TaskScheduler" -ClassName MSFT_TaskEventTrigger
             $query = "<QueryList><Query Id='0' Path='System'><Select Path='System'>*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]</Select><Select Path='System'>*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=107 or EventID=507)]]</Select></Query></QueryList>"
             return New-CimInstance -CimClass $class -ClientOnly -Property @{
                 Enabled      = $true
                 Subscription = $query
-                Delay        = "PT2M"
+                Delay        = "PT$($delayMinutes)M"
             }
         }
     }

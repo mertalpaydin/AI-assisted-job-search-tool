@@ -95,6 +95,18 @@ class TestRanToday:
         assert rc.ran_today(path, "scrape") is True
         assert rc.ran_today(path, "screen-cl") is True
 
+    def test_ran_this_week_cycle(self, tmp_path: Path) -> None:
+        path = str(tmp_path / "last_run.json")
+        assert rc.ran_this_week(path, "external-search") is False
+
+        rc.mark_ran_today(path, "external-search")
+        assert rc.ran_this_week(path, "external-search") is True
+
+        # Run from last week (8 days ago) should not count as ran this week
+        old_time = (datetime.now().astimezone() - timedelta(days=8)).isoformat()
+        Path(path).write_text(json.dumps({"external-search": old_time}), encoding="utf-8")
+        assert rc.ran_this_week(path, "external-search") is False
+
 
 class TestExclusiveLock:
     """The collect lock: whoever loses steps aside rather than racing."""

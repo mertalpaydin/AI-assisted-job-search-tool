@@ -53,7 +53,7 @@ if /i "%MODE%"=="daily" (
     echo Scheduled cleaning has been disabled.
     exit /b 0
 ) else if /i "%MODE%"=="external" (
-    uv run job-search external-search --scheduled --limit 30
+    uv run job-search external-search --scheduled --once-weekly --limit 30
 ) else (
     echo Unknown mode "%MODE%". Use daily^|collect^|clean^|scrape^|screen-cl^|external.
     exit /b 1
