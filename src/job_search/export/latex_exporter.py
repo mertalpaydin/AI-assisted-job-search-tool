@@ -17,6 +17,13 @@ def escape_latex(text: str | None) -> str:
     """Safely escape special LaTeX characters in text while preserving LaTeX commands."""
     if not text:
         return ""
+    # Normalize unicode punctuation that breaks or drops in 8-bit LaTeX fonts
+    text = text.replace("—", "---")  # em dash
+    text = text.replace("–", "--")   # en dash
+    text = text.replace("’", "'").replace("‘", "'")  # smart single quotes / apostrophes
+    text = text.replace("“", "``").replace("”", "''")  # smart double quotes
+    text = text.replace("…", "...")  # ellipsis
+
     # Map special LaTeX characters
     text = text.replace("\\", "\\textbackslash{}")
     text = text.replace("&", "\\&")
@@ -72,19 +79,19 @@ def format_markdown_to_latex(text: str) -> str:
 
 
 def find_latex_compiler() -> str | None:
-    """Find available xelatex or pdflatex executable."""
-    # Check standard PATH first
-    for cmd in ["xelatex", "pdflatex", "tectonic"]:
+    """Find available pdflatex or xelatex executable."""
+    # Check standard PATH first (prefer pdflatex for direct single-pass compilation)
+    for cmd in ["pdflatex", "xelatex", "tectonic"]:
         path = shutil.which(cmd)
         if path:
             return path
     
     # Check common MiKTeX Windows installation paths
     miktex_paths = [
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "MiKTeX" / "miktex" / "bin" / "x64" / "xelatex.exe",
         Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "MiKTeX" / "miktex" / "bin" / "x64" / "pdflatex.exe",
-        Path("C:/Program Files/MiKTeX/miktex/bin/x64/xelatex.exe"),
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "MiKTeX" / "miktex" / "bin" / "x64" / "xelatex.exe",
         Path("C:/Program Files/MiKTeX/miktex/bin/x64/pdflatex.exe"),
+        Path("C:/Program Files/MiKTeX/miktex/bin/x64/xelatex.exe"),
     ]
     for p in miktex_paths:
         if p.exists():
@@ -245,6 +252,7 @@ def generate_cover_letter_pdf(
         pdf_file = tmp_path / "cover_letter.pdf"
 
         final_pdf_path = None
+        last_proc = None
 
         for body_font_cmd, margin, bottom_margin in configs:
             content = template_str
@@ -268,13 +276,27 @@ def generate_cover_letter_pdf(
 
             tex_file.write_text(content, encoding="utf-8")
 
-            # Run compiler (xelatex / pdflatex)
-            proc = subprocess.run(
-                [compiler, "-interaction=nonstopmode", f"-output-directory={tmp_path}", str(tex_file)],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
+            # Run compiler (pdflatex / xelatex) with strict timeout and no installer prompts
+            compile_cmd = [
+                compiler,
+                "-interaction=nonstopmode",
+                "--disable-installer",
+                f"-output-directory={tmp_path}",
+                str(tex_file),
+            ]
+            try:
+                proc = subprocess.run(
+                    compile_cmd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    timeout=15,
+                )
+            except subprocess.TimeoutExpired:
+                logger.warning("LaTeX compiler timed out after 15s on configuration body_font={}", body_font_cmd)
+                proc = subprocess.CompletedProcess(compile_cmd, returncode=-1, stdout="", stderr="Compilation timed out after 15 seconds.")
+            last_proc = proc
 
             if not pdf_file.exists():
                 logger.error("LaTeX compiler error (exit code {}):\nSTDOUT:\n{}\nSTDERR:\n{}", proc.returncode, proc.stdout, proc.stderr)
@@ -293,7 +315,8 @@ def generate_cover_letter_pdf(
             if pdf_file.exists():
                 final_pdf_path = pdf_file
             else:
-                raise RuntimeError(f"LaTeX compilation failed. Log output:\n{proc.stdout}")
+                err_log = (last_proc.stdout if last_proc and last_proc.stdout else (last_proc.stderr if last_proc else "Unknown error"))
+                raise RuntimeError(f"LaTeX compilation failed. Log output:\n{err_log}")
 
         if output_pdf_path:
             target_path = Path(output_pdf_path)

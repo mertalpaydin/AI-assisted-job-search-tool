@@ -643,3 +643,19 @@ def test_latex_exporter_single_and_double_newline_handling(db: DatabaseManager, 
     assert "Paragraph two" in text
     assert "Paragraph three" in text
 
+
+def test_escape_latex_unicode_punctuation() -> None:
+    from job_search.export.latex_exporter import escape_latex
+
+    raw = "CSL’s diseases—such as rare disorders – with “quoted” text & 100% details…"
+    escaped = escape_latex(raw)
+
+    assert "---" in escaped
+    assert "--" in escaped
+    assert "CSL's" in escaped
+    assert "``quoted''" in escaped
+    assert "..." in escaped
+    assert "\\&" in escaped
+    assert "\\%" in escaped
+
+
