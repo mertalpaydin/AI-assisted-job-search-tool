@@ -9,6 +9,7 @@
                   st=status_filter, sq=search_query,
                   rm=remote_filter, cl=cl_filter,
                   df=date_from, dt=date_to, ex=exclude_companies,
+                  inc=include_companies,
                   kw=keyword_filter, ger=german_filter, mm=min_match, at=apply_type,
                   ar=archetype_filter, pf=prefilter_filter, sz=size_filter,
                   sc=screened_filter, lg=language_filter, sel=selected_filter,
@@ -33,6 +34,7 @@
   {%- if md %}&md={{ md }}{% endif %}
   {%- if ar2 and ar2 != 'local' %}&area={{ ar2 }}{% endif %}
   {%- for e in ex %}&exc={{ e | urlencode }}{% endfor %}
+  {%- for i in inc %}&inc={{ i | urlencode }}{% endfor %}
 {%- endmacro %}
 
 {% macro sort_link(field, label) %}
@@ -54,12 +56,26 @@
     {{ page_title if page_title else ("All Scraped Jobs" if show_all else "Selected Jobs") }}
     <span class="badge bg-secondary ms-2">{{ total }}</span>
   </h4>
-  {% if status_filter or search_query or remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or (search_area and search_area != 'local') %}
+  {% if status_filter or search_query or remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or (search_area and search_area != 'local') %}
   <a href="{{ current_base }}" class="btn btn-sm btn-outline-secondary">
     <i class="bi bi-x me-1"></i>Clear all filters
   </a>
   {% endif %}
 </div>
+
+{% if include_companies and include_companies != ['__none__'] %}
+<div class="d-flex align-items-center gap-2 mb-3 flex-wrap">
+  <span class="text-muted small"><i class="bi bi-funnel me-1"></i>Filtered by company:</span>
+  {% for comp in include_companies %}
+    {% set remaining_inc = include_companies | reject('equalto', comp) | list %}
+    <span class="badge bg-primary-subtle text-primary border border-primary-subtle d-inline-flex align-items-center gap-1 px-2 py-1" style="font-size: 0.85rem;">
+      <i class="bi bi-building"></i>
+      <span>{{ comp }}</span>
+      <a href="{{ page_url(p=1, inc=remaining_inc) }}" class="text-primary text-decoration-none ms-1 fw-bold" title="Remove {{ comp }} filter">&times;</a>
+    </span>
+  {% endfor %}
+</div>
+{% endif %}
 
 {# ── Search bar & Filters ─────────────────────────────────────────────────── #}
 <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
@@ -609,7 +625,7 @@
 
 {# ── Job table ───────────────────────────────────────────────────────────── #}
 {% if not jobs %}
-<div class="alert alert-info">No jobs found{% if status_filter or search_query or remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or keyword_filter or german_filter or selected_filter %} for the active filters{% endif %}.</div>
+<div class="alert alert-info">No jobs found{% if status_filter or search_query or remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or selected_filter %} for the active filters{% endif %}.</div>
 {% else %}
 <div class="table-responsive">
   <table class="table table-hover align-middle shadow-sm rounded">
@@ -963,6 +979,7 @@
       const unchecked = allCbs.filter(cb => !cb.checked).map(cb => cb.value);
 
       const url = new URL(window.location.href);
+      const hadInc = url.searchParams.has('inc');
       url.searchParams.delete('page');
       url.searchParams.delete('exc');
       url.searchParams.delete('inc');
@@ -970,6 +987,9 @@
       if (checked.length === 0) {
         // Deselected all companies
         url.searchParams.append('inc', '__none__');
+      } else if (hadInc) {
+        // Was already in inclusion mode: keep checked companies included
+        checked.forEach(c => url.searchParams.append('inc', c));
       } else if (unchecked.length === 0) {
         // Selected all companies (no filter needed)
       } else if (checked.length <= unchecked.length) {

@@ -247,10 +247,11 @@
           ("expired",      "bi-x-circle",         "Expired"),
         ] %}
         {% set list_base = "/jobs/unscreened" if request.endpoint == "jobs_unscreened" else ("/jobs/all" if request.endpoint == "jobs_all" else ("/wide" if request.endpoint == "jobs_wide" else "/jobs")) %}
+        {% set inc_params = request.args.getlist('inc') %}
         {% for val, icon, label in status_list %}
         <li class="nav-item">
           <a class="nav-link small {% if request.args.get('status') == val %}active{% endif %}"
-             href="{{ list_base }}?status={{ val }}">
+             href="{{ list_base }}?status={{ val }}{% for inc in inc_params %}&inc={{ inc | urlencode }}{% endfor %}">
             <i class="bi {{ icon }} me-2"></i>{{ label }}
           </a>
         </li>

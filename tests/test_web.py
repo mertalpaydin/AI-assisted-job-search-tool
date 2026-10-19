@@ -194,6 +194,21 @@ def test_company_inclusion_filter_web(db: DatabaseManager, client) -> None:
     assert "Frontend Dev" in html
     assert "Backend Dev" not in html
     assert "1 selected" in html
+    assert "Filtered by company:" in html
+    assert "Clear all filters" in html
+
+    # Verify that filter and sort links retain the inc parameter
+    assert "inc=Web%20Corp" in html or "inc=Web+Corp" in html
+    assert 'href="/jobs/all"' in html or 'href="/jobs"' in html
+
+    # Verify filtering further with status=pending retains the company filter
+    res_status = client.get("/jobs?inc=Web+Corp&status=pending")
+    assert res_status.status_code == 200
+    html_status = res_status.get_data(as_text=True)
+    assert "Frontend Dev" in html_status
+    assert "Backend Dev" not in html_status
+    assert "Filtered by company:" in html_status
+    assert "inc=Web%20Corp" in html_status or "inc=Web+Corp" in html_status
 
 
 def test_cover_letter_delete_route(db: DatabaseManager, client) -> None:
