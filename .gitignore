@@ -240,6 +240,13 @@ debug/
 
 # assets
 config/assets/*
+
+# Backups
+*.bak
+*.bak*
+*.backup
+backup/
+
 # Pre-scrub history backups. These contain the ORIGINAL history including every
 # personal detail removed by the rewrite. Never commit them.
 *.bundle
