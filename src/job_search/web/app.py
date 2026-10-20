@@ -87,14 +87,13 @@ def drive_filter(minutes) -> str:
 
 @app.template_filter("drive_badge")
 def drive_badge_filter(minutes) -> str:
-    """Bootstrap colour for a drive time: <=2h green, <=3h amber, longer red."""
+    """CSS class for a drive time, in 30-minute steps up to 3h (see base.html)."""
     if minutes is None:
-        return "secondary"
-    if minutes <= 120:
-        return "success"
-    if minutes <= 180:
-        return "warning"
-    return "danger"
+        return "drive-0"
+    for level, limit in enumerate((30, 60, 90, 120, 150, 180), start=1):
+        if minutes <= limit:
+            return f"drive-{level}"
+    return "drive-7"
 
 
 @app.template_filter("industry")

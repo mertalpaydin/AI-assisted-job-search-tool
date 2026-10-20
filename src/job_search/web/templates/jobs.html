@@ -714,7 +714,7 @@
         {% if show_drive %}
         <td class="text-center">
           {% if job.drive_minutes is not none %}
-          <span class="badge bg-{{ job.drive_minutes | drive_badge }}{% if (job.drive_minutes | drive_badge) == 'warning' %} text-dark{% endif %}"
+          <span class="badge {{ job.drive_minutes | drive_badge }}"
                 title="Approximate drive from home{% if job.drive_source == 'manual' %} (set by hand){% endif %}">{{ job.drive_minutes | drive }}</span>
           {% else %}
           <span class="text-muted small" title="No drive time yet">–</span>
