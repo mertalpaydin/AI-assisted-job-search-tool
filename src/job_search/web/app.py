@@ -665,8 +665,12 @@ def job_detail(job_id: int):
             pass
 
     from job_search.ai.assistant import load_chat
+    from job_search.ai.salary_research import load_salary_chat
     assistant_chat_history = load_chat(job.assistant_chat_file)
     assistant_model = getattr(getattr(_config, "assistant", None), "model", "gemini-3.8-flash")
+    chat_dir = getattr(getattr(_config, "salary_research", None), "chat_dir", "data/salary_chats")
+    salary_chat_history = load_salary_chat(job_id, is_external=False, chat_dir=chat_dir)
+    salary_model = getattr(getattr(_config, "salary_research", None), "model", "gemini-3.8-flash")
     return render_template("job_detail.html", job=job, statuses=APPLICATION_STATUSES,
                            archetype_labels=ARCHETYPE_LABELS,
                            cl_mode=get_cl_mode(),
@@ -675,6 +679,8 @@ def job_detail(job_id: int):
                            next_job_id=next_job_id,
                            assistant_chat_history=assistant_chat_history,
                            assistant_model=assistant_model,
+                           salary_chat_history=salary_chat_history,
+                           salary_model=salary_model,
                            skills=skills)
 
 
@@ -979,6 +985,100 @@ def assistant_clear(job_id: int):
         db.save_assistant_chat_file(job_id, None)
 
     return jsonify({"success": True, "history": []})
+
+
+@app.route("/jobs/<int:job_id>/salary-research", methods=["POST"])
+def job_salary_research(job_id: int):
+    """Execute grounded salary research or process follow-up messages."""
+    db = get_db()
+    job = db.get_selected_job(job_id)
+    if job is None:
+        abort(404)
+
+    payload = request.get_json(silent=True) or {}
+    message = (payload.get("message") or "").strip()
+    user_note = (payload.get("user_note") or "").strip()
+    is_initial = bool(payload.get("is_initial", False))
+
+    from job_search.ai.salary_research import (
+        SalaryResearchError,
+        ask_salary_research,
+        load_salary_chat,
+        save_salary_chat,
+    )
+    from job_search.ai.prompt_manager import PromptManager
+    from job_search.core.config import load_secrets
+
+    try:
+        api_keys = load_secrets().gemini_api_keys
+        if not api_keys:
+            return jsonify({"error": "No Gemini API keys configured. Set GEMINI_API_KEY_1 in config/.env."}), 500
+
+        try:
+            prompts = PromptManager()
+            cv_data = prompts._cv
+            narrative_data = prompts._narrative
+        except Exception:
+            cv_data = None
+            narrative_data = None
+
+        chat_dir = getattr(getattr(_config, "salary_research", None), "chat_dir", "data/salary_chats")
+        history = load_salary_chat(job_id, is_external=False, chat_dir=chat_dir)
+        reply, updated_messages = ask_salary_research(
+            config=_config,
+            api_keys=api_keys,
+            job=job,
+            message=message,
+            user_note=user_note,
+            is_initial=is_initial,
+            history=history,
+            cv_data=cv_data,
+            narrative_data=narrative_data,
+        )
+
+        file_path = save_salary_chat(job_id, updated_messages, is_external=False, chat_dir=chat_dir)
+
+        return jsonify({
+            "success": True,
+            "reply": reply,
+            "history": updated_messages,
+            "chat_file": file_path,
+        })
+    except SalaryResearchError as exc:
+        return jsonify({"error": str(exc)}), 502
+    except Exception as exc:
+        from loguru import logger
+        logger.exception("Salary research route failed for job {}", job_id)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/jobs/<int:job_id>/salary-research/history", methods=["GET"])
+def job_salary_research_history(job_id: int):
+    """Return existing salary research conversation history for a job."""
+    db = get_db()
+    job = db.get_selected_job(job_id)
+    if job is None:
+        abort(404)
+
+    from job_search.ai.salary_research import load_salary_chat
+    chat_dir = getattr(getattr(_config, "salary_research", None), "chat_dir", "data/salary_chats")
+    history = load_salary_chat(job_id, is_external=False, chat_dir=chat_dir)
+    return jsonify({"success": True, "history": history})
+
+
+@app.route("/jobs/<int:job_id>/salary-research/clear", methods=["POST"])
+def job_salary_research_clear(job_id: int):
+    """Clear salary research conversation history for a job and delete the chat file."""
+    db = get_db()
+    job = db.get_selected_job(job_id)
+    if job is None:
+        abort(404)
+
+    from job_search.ai.salary_research import delete_salary_chat
+    chat_dir = getattr(getattr(_config, "salary_research", None), "chat_dir", "data/salary_chats")
+    delete_salary_chat(job_id, is_external=False, chat_dir=chat_dir)
+    return jsonify({"success": True, "history": []})
+
 
 
 @app.route("/jobs/<int:job_id>/cover-letter/pdf", methods=["GET", "POST"])
@@ -2000,9 +2100,13 @@ def external_job_detail(job_id: int):
         abort(404)
 
     from job_search.ai.assistant import load_chat
+    from job_search.ai.salary_research import load_salary_chat
     chat_file = job.get("assistant_chat_file")
     assistant_chat_history = load_chat(chat_file) if chat_file else []
-    assistant_model = getattr(getattr(_config, "assistant", None), "model", "gemini-2.5-flash") if _config else "gemini-2.5-flash"
+    assistant_model = getattr(getattr(_config, "assistant", None), "model", "gemini-3.8-flash") if _config else "gemini-3.8-flash"
+    chat_dir = getattr(getattr(_config, "salary_research", None), "chat_dir", "data/salary_chats")
+    salary_chat_history = load_salary_chat(job_id, is_external=True, chat_dir=chat_dir)
+    salary_model = getattr(getattr(_config, "salary_research", None), "model", "gemini-3.8-flash") if _config else "gemini-3.8-flash"
 
     from job_search.scraping.external.providers import MARKDOWN_SOURCES
 
@@ -2020,6 +2124,8 @@ def external_job_detail(job_id: int):
         description_is_markdown=job.get("source") in MARKDOWN_SOURCES,
         assistant_chat_history=assistant_chat_history,
         assistant_model=assistant_model,
+        salary_chat_history=salary_chat_history,
+        salary_model=salary_model,
         skills=skills,
     )
 
@@ -2310,6 +2416,101 @@ def external_job_assistant_clear(job_id: int):
         ext_db.update_assistant_chat_file(job_id, "")
 
     return jsonify({"success": True})
+
+
+@app.route("/external-jobs/<int:job_id>/salary-research", methods=["POST"])
+def external_job_salary_research(job_id: int):
+    """Execute grounded salary research or process follow-up messages for an external job."""
+    ext_db = get_ext_db()
+    job = ext_db.get_job(job_id)
+    if not job:
+        abort(404)
+
+    payload = request.get_json(silent=True) or {}
+    message = (payload.get("message") or "").strip()
+    user_note = (payload.get("user_note") or "").strip()
+    is_initial = bool(payload.get("is_initial", False))
+
+    from job_search.ai.salary_research import (
+        SalaryResearchError,
+        ask_salary_research,
+        load_salary_chat,
+        save_salary_chat,
+    )
+    from job_search.ai.prompt_manager import PromptManager
+    from job_search.core.config import load_secrets
+
+    try:
+        api_keys = load_secrets().gemini_api_keys
+        if not api_keys:
+            return jsonify({"error": "No Gemini API keys configured. Set GEMINI_API_KEY_1 in config/.env."}), 500
+
+        try:
+            prompts = PromptManager()
+            cv_data = prompts._cv
+            narrative_data = prompts._narrative
+        except Exception:
+            cv_data = None
+            narrative_data = None
+
+        job_obj = SimpleNamespace(**job)
+        chat_dir = getattr(getattr(_config, "salary_research", None), "chat_dir", "data/salary_chats")
+        history = load_salary_chat(job_id, is_external=True, chat_dir=chat_dir)
+        reply, updated_messages = ask_salary_research(
+            config=_config,
+            api_keys=api_keys,
+            job=job_obj,
+            message=message,
+            user_note=user_note,
+            is_initial=is_initial,
+            history=history,
+            cv_data=cv_data,
+            narrative_data=narrative_data,
+        )
+
+        file_path = save_salary_chat(job_id, updated_messages, is_external=True, chat_dir=chat_dir)
+
+        return jsonify({
+            "success": True,
+            "reply": reply,
+            "history": updated_messages,
+            "chat_file": file_path,
+        })
+    except SalaryResearchError as exc:
+        return jsonify({"error": str(exc)}), 502
+    except Exception as exc:
+        from loguru import logger
+        logger.exception("External salary research route failed for job {}", job_id)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/external-jobs/<int:job_id>/salary-research/history", methods=["GET"])
+def external_job_salary_research_history(job_id: int):
+    """Return existing salary research conversation history for an external job."""
+    ext_db = get_ext_db()
+    job = ext_db.get_job(job_id)
+    if not job:
+        abort(404)
+
+    from job_search.ai.salary_research import load_salary_chat
+    chat_dir = getattr(getattr(_config, "salary_research", None), "chat_dir", "data/salary_chats")
+    history = load_salary_chat(job_id, is_external=True, chat_dir=chat_dir)
+    return jsonify({"success": True, "history": history})
+
+
+@app.route("/external-jobs/<int:job_id>/salary-research/clear", methods=["POST"])
+def external_job_salary_research_clear(job_id: int):
+    """Clear salary research conversation history for an external job and delete the chat file."""
+    ext_db = get_ext_db()
+    job = ext_db.get_job(job_id)
+    if not job:
+        abort(404)
+
+    from job_search.ai.salary_research import delete_salary_chat
+    chat_dir = getattr(getattr(_config, "salary_research", None), "chat_dir", "data/salary_chats")
+    delete_salary_chat(job_id, is_external=True, chat_dir=chat_dir)
+    return jsonify({"success": True, "history": []})
+
 
 
 @app.route("/external-jobs/run-search", methods=["POST"])

@@ -420,7 +420,7 @@
               </label>
             </div>
             <div class="form-check form-check-inline m-0">
-              <input class="form-check-input" type="checkbox" id="ctx_narrative" value="narrative">
+              <input class="form-check-input" type="checkbox" id="ctx_narrative" value="narrative" checked>
               <label class="form-check-label small text-light" for="ctx_narrative">
                 <i class="bi bi-journal-text me-1 text-secondary"></i>Career Narrative
               </label>
@@ -486,7 +486,7 @@
 
         <!-- Input Area -->
         <div class="position-relative">
-          <textarea id="assistantMessageInput" class="form-control bg-dark text-light border-secondary" rows="3" placeholder="Type your application question or prompt here... (Shift+Enter for new line, Enter to send)"></textarea>
+          <textarea id="assistantMessageInput" class="form-control bg-dark text-light border-secondary" rows="8" style="min-height: 180px; resize: vertical;" placeholder="Type your application question or prompt here... (Shift+Enter for new line, Enter to send)"></textarea>
           <div class="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-2">
             <span class="text-muted small" id="assistantInputStats">0 characters</span>
             <div class="d-flex gap-2">
@@ -494,6 +494,112 @@
                 Clear
               </button>
               <button type="button" class="btn btn-sm btn-primary px-3 shadow-sm" id="assistantSendBtn" onclick="sendAssistantMessage()">
+                <i class="bi bi-send me-1"></i>Send
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Grounded Market Salary Research & Fit Analysis -->
+    <div class="card detail-summary-card shadow-sm mb-4" id="salaryCard">
+      <div class="card-header d-flex justify-content-between align-items-center py-3 flex-wrap gap-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <span class="fw-semibold text-light">
+            <i class="bi bi-cash-coin me-2 text-success"></i>Grounded Salary Research & Fit
+          </span>
+          <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle small" title="Configured model">
+            {{ salary_model or "gemini-3.8-flash" }}
+          </span>
+          <span class="badge bg-success-subtle text-success border border-success-subtle small" title="Live Google Grounding enabled">
+            <i class="bi bi-globe me-1"></i>Live Grounding
+          </span>
+        </div>
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+          <button type="button" class="btn btn-sm btn-outline-danger" id="salaryClearBtn" onclick="clearSalaryChat()" title="Reset salary research" {% if not salary_chat_history or salary_chat_history | length == 0 %}style="display:none;"{% endif %}>
+            <i class="bi bi-trash me-1"></i>Reset Research
+          </button>
+        </div>
+      </div>
+      <div class="card-body p-4">
+        <!-- Benchmark Sources Badge Row -->
+        <div class="mb-3 d-flex flex-wrap gap-2 align-items-center p-2 rounded bg-dark border border-secondary-subtle">
+          <span class="text-muted small me-1"><i class="bi bi-shield-check text-info me-1"></i>Target Sources:</span>
+          <span class="badge bg-dark-subtle text-light border border-secondary-subtle small">gehalt.de</span>
+          <span class="badge bg-dark-subtle text-light border border-secondary-subtle small">stepstone.de</span>
+          <span class="badge bg-dark-subtle text-light border border-secondary-subtle small">kununu.com</span>
+          <span class="badge bg-dark-subtle text-light border border-secondary-subtle small">page executive</span>
+          <span class="badge bg-dark-subtle text-light border border-secondary-subtle small">robert half</span>
+        </div>
+
+        <div id="salaryAlert"></div>
+
+        <!-- Initial Trigger Box (shown if no chat history yet) -->
+        <div id="salaryInitialBox" class="p-3 rounded bg-dark border border-secondary-subtle mb-3" {% if salary_chat_history and salary_chat_history | length > 0 %}style="display: none;"{% endif %}>
+          <div class="d-flex align-items-start gap-3">
+            <i class="bi bi-graph-up-arrow fs-2 text-success mt-1"></i>
+            <div class="flex-grow-1">
+              <h6 class="text-light mb-1">On-Demand Compensation Intelligence</h6>
+              <p class="small text-muted mb-2">
+                Performs a live grounded search across German salary benchmarks (Gehalt.de, StepStone, Kununu, Robert Half, Page Executive).
+                Weights recent data highest, computes inflation adjustments for older benchmarks, and evaluates where your background fits in the band.
+              </p>
+              <div class="mb-3">
+                <label for="salaryNoteInput" class="form-label small text-secondary mb-1">
+                  <i class="bi bi-pencil-square me-1"></i>Optional Note / Request Specifics:
+                </label>
+                <textarea id="salaryNoteInput" class="form-control form-control-sm bg-dark text-light border-secondary" rows="2" placeholder="e.g. Focus on Munich executive bands, target 15-20% bonus structure, compare hybrid vs remote... (optional)"></textarea>
+              </div>
+              <button type="button" class="btn btn-sm btn-success px-3 shadow-sm" id="salaryInitialBtn" onclick="startSalaryResearch()">
+                <i class="bi bi-search me-1"></i>Research Market Salary Range
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Chat Conversation Stream -->
+        <div class="assistant-chat-window rounded p-3 mb-3" id="salaryChatLog" style="max-height: 520px; overflow-y: auto; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255, 255, 255, 0.08); {% if not salary_chat_history or salary_chat_history | length == 0 %}display: none;{% endif %}">
+          {% if salary_chat_history and salary_chat_history | length > 0 %}
+            {% for msg in salary_chat_history %}
+              {% if msg.role == 'user' %}
+                <div class="chat-bubble user-bubble mb-3 ms-auto" style="max-width: 85%;">
+                  <div class="d-flex align-items-center justify-content-between mb-1 gap-2">
+                    <span class="badge bg-success-subtle text-success border border-success-subtle">You</span>
+                    <span class="text-muted small" style="font-size: 0.75rem;">{{ msg.timestamp }}</span>
+                  </div>
+                  <div class="p-3 rounded bg-success text-white" style="white-space: pre-wrap; word-break: break-word;">{{ msg.content }}</div>
+                </div>
+              {% else %}
+                <div class="chat-bubble model-bubble mb-3 me-auto" style="max-width: 95%;">
+                  <div class="d-flex align-items-center justify-content-between mb-1 gap-2">
+                    <span class="badge bg-success-subtle text-success border border-success-subtle">
+                      <i class="bi bi-cash-stack me-1"></i>Salary Intelligence
+                    </span>
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="text-muted small" style="font-size: 0.75rem;">{{ msg.timestamp }}</span>
+                      <button type="button" class="btn btn-sm btn-link p-0 text-secondary" onclick="copyTextToClipboard(this)" data-content="{{ msg.content | e }}" title="Copy report">
+                        <i class="bi bi-clipboard"></i>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="p-3 rounded bg-dark border border-secondary text-light markdown-body salary-reply-box" style="word-break: break-word;" data-raw-content="{{ msg.content | e }}">{{ msg.content }}</div>
+                </div>
+              {% endif %}
+            {% endfor %}
+          {% endif %}
+        </div>
+
+        <!-- Follow-up Input Area (shown when conversation is active) -->
+        <div id="salaryFollowUpBox" class="position-relative" {% if not salary_chat_history or salary_chat_history | length == 0 %}style="display: none;"{% endif %}>
+          <textarea id="salaryFollowUpInput" class="form-control bg-dark text-light border-secondary" rows="3" placeholder="Ask follow-up questions (e.g. 'How would 95k base + 15k bonus be received?', 'Compare Munich vs Frankfurt bands', 'What negotiation levers should I highlight?')... (Shift+Enter for new line, Enter to send)"></textarea>
+          <div class="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-2">
+            <span class="text-muted small" id="salaryInputStats">0 characters</span>
+            <div class="d-flex gap-2">
+              <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('salaryFollowUpInput').value=''; updateSalaryInputStats();">
+                Clear
+              </button>
+              <button type="button" class="btn btn-sm btn-success px-3 shadow-sm" id="salarySendBtn" onclick="sendSalaryFollowUp()">
                 <i class="bi bi-send me-1"></i>Send
               </button>
             </div>
@@ -850,7 +956,7 @@
     const cl = document.getElementById("ctx_cl");
     if (cl) cl.checked = {{ 'true' if job.cover_letter_text else 'false' }};
     document.getElementById("ctx_screening").checked = false;
-    document.getElementById("ctx_narrative").checked = false;
+    document.getElementById("ctx_narrative").checked = true;
   }
 
   function getSelectedContexts() {
@@ -858,7 +964,7 @@
     document.querySelectorAll("#assistantContextCheckboxes input[type=checkbox]:checked").forEach(cb => {
       selected.push(cb.value);
     });
-    return selected;
+    return selected.length > 0 ? selected : ["job_description", "cv", "narrative"];
   }
 
   async function sendAssistantMessage() {
@@ -957,6 +1063,248 @@
   function escapeHtml(str) {
     return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
   }
+
+  // --- Grounded Salary Research & Fit ---
+  function renderSalaryReplies() {
+    if (window.marked) {
+      document.querySelectorAll(".salary-reply-box").forEach(box => {
+        const raw = box.getAttribute("data-raw-content");
+        if (raw) {
+          box.innerHTML = marked.parse(raw);
+        }
+      });
+    }
+  }
+
+  function updateSalaryInputStats() {
+    const input = document.getElementById("salaryFollowUpInput");
+    const stats = document.getElementById("salaryInputStats");
+    if (!input || !stats) return;
+    stats.textContent = `${input.value.length} characters`;
+  }
+
+  function showSalaryAlert(kind, title, body) {
+    const alertDiv = document.getElementById("salaryAlert");
+    if (!alertDiv) return;
+    alertDiv.innerHTML = `
+      <div class="alert alert-${kind} alert-dismissible fade show" role="alert">
+        <i class="bi bi-${kind === 'danger' ? 'exclamation-triangle-fill' : 'check-circle-fill'} me-2"></i>
+        <strong>${title}</strong> ${escapeHtml(body)}
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      </div>
+    `;
+  }
+
+  function startSalaryResearch() {
+    const noteInput = document.getElementById("salaryNoteInput");
+    const btn = document.getElementById("salaryInitialBtn");
+    const userNote = noteInput ? noteInput.value.trim() : "";
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Searching Gehalt.de, StepStone, Kununu, Robert Half & Page Executive...';
+
+    const salaryAlert = document.getElementById("salaryAlert");
+    if (salaryAlert) salaryAlert.innerHTML = "";
+
+    fetch("/external-jobs/{{ job.id }}/salary-research", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ is_initial: true, user_note: userNote })
+    })
+    .then(res => res.json().then(data => ({ status: res.status, ok: res.ok, data })))
+    .then(({ status, ok, data }) => {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-search me-1"></i>Research Market Salary Range';
+      if (!ok) {
+        showSalaryAlert("danger", "Research Failed:", data.error || `HTTP ${status}`);
+        return;
+      }
+
+      const initialBox = document.getElementById("salaryInitialBox");
+      if (initialBox) initialBox.style.display = "none";
+
+      const chatLog = document.getElementById("salaryChatLog");
+      if (chatLog) chatLog.style.display = "block";
+
+      const followUpBox = document.getElementById("salaryFollowUpBox");
+      if (followUpBox) followUpBox.style.display = "block";
+
+      const clearBtn = document.getElementById("salaryClearBtn");
+      if (clearBtn) clearBtn.style.display = "inline-block";
+
+      renderExternalSalaryHistory(data.history || []);
+    })
+    .catch(err => {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-search me-1"></i>Research Market Salary Range';
+      showSalaryAlert("danger", "Network Error:", String(err));
+    });
+  }
+
+  function sendSalaryFollowUp() {
+    const input = document.getElementById("salaryFollowUpInput");
+    const btn = document.getElementById("salarySendBtn");
+    const chatLog = document.getElementById("salaryChatLog");
+    if (!input || !btn || !chatLog) return;
+
+    const message = input.value.trim();
+    if (!message) return;
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Analyzing...';
+
+    const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const userBubble = document.createElement("div");
+    userBubble.className = "chat-bubble user-bubble mb-3 ms-auto";
+    userBubble.style.maxWidth = "85%";
+    userBubble.innerHTML = `
+      <div class="d-flex align-items-center justify-content-between mb-1 gap-2">
+        <span class="badge bg-success-subtle text-success border border-success-subtle">You</span>
+        <span class="text-muted small" style="font-size: 0.75rem;">${now}</span>
+      </div>
+      <div class="p-3 rounded bg-success text-white" style="white-space: pre-wrap; word-break: break-word;">${escapeHtml(message)}</div>
+    `;
+    chatLog.appendChild(userBubble);
+    chatLog.scrollTop = chatLog.scrollHeight;
+
+    const thinkingBubble = document.createElement("div");
+    thinkingBubble.className = "chat-bubble model-bubble mb-3 me-auto";
+    thinkingBubble.id = "salaryThinkingPlaceholder";
+    thinkingBubble.style.maxWidth = "95%";
+    thinkingBubble.innerHTML = `
+      <div class="d-flex align-items-center gap-2 mb-1">
+        <span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-cash-stack me-1"></i>Salary Intelligence</span>
+      </div>
+      <div class="p-3 rounded bg-dark border border-secondary text-muted small">
+        <span class="spinner-grow spinner-grow-sm text-success me-1" role="status" aria-hidden="true"></span>
+        Researching compensation benchmarks & formulating answer...
+      </div>
+    `;
+    chatLog.appendChild(thinkingBubble);
+    chatLog.scrollTop = chatLog.scrollHeight;
+
+    input.value = "";
+    updateSalaryInputStats();
+
+    fetch("/external-jobs/{{ job.id }}/salary-research", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: message, is_initial: false })
+    })
+    .then(res => res.json().then(data => ({ status: res.status, ok: res.ok, data })))
+    .then(({ status, ok, data }) => {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-send me-1"></i>Send';
+      const placeholder = document.getElementById("salaryThinkingPlaceholder");
+      if (placeholder) placeholder.remove();
+
+      if (!ok) {
+        showSalaryAlert("danger", "Error:", data.error || `HTTP ${status}`);
+        return;
+      }
+
+      renderExternalSalaryHistory(data.history || []);
+    })
+    .catch(err => {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-send me-1"></i>Send';
+      const placeholder = document.getElementById("salaryThinkingPlaceholder");
+      if (placeholder) placeholder.remove();
+      showSalaryAlert("danger", "Network Error:", String(err));
+    });
+  }
+
+  function renderExternalSalaryHistory(history) {
+    const chatLog = document.getElementById("salaryChatLog");
+    if (!chatLog) return;
+    chatLog.innerHTML = "";
+
+    history.forEach(msg => {
+      if (msg.role === "user") {
+        const bubble = document.createElement("div");
+        bubble.className = "chat-bubble user-bubble mb-3 ms-auto";
+        bubble.style.maxWidth = "85%";
+        bubble.innerHTML = `
+          <div class="d-flex align-items-center justify-content-between mb-1 gap-2">
+            <span class="badge bg-success-subtle text-success border border-success-subtle">You</span>
+            <span class="text-muted small" style="font-size: 0.75rem;">${escapeHtml(msg.timestamp || "")}</span>
+          </div>
+          <div class="p-3 rounded bg-success text-white" style="white-space: pre-wrap; word-break: break-word;">${escapeHtml(msg.content)}</div>
+        `;
+        chatLog.appendChild(bubble);
+      } else {
+        const bubble = document.createElement("div");
+        bubble.className = "chat-bubble model-bubble mb-3 me-auto";
+        bubble.style.maxWidth = "95%";
+        const parsedContent = (window.marked && marked.parse) ? marked.parse(msg.content) : escapeHtml(msg.content);
+        bubble.innerHTML = `
+          <div class="d-flex align-items-center justify-content-between mb-1 gap-2">
+            <span class="badge bg-success-subtle text-success border border-success-subtle">
+              <i class="bi bi-cash-stack me-1"></i>Salary Intelligence
+            </span>
+            <div class="d-flex align-items-center gap-2">
+              <span class="text-muted small" style="font-size: 0.75rem;">${escapeHtml(msg.timestamp || "")}</span>
+              <button type="button" class="btn btn-sm btn-link p-0 text-secondary" onclick="copyTextToClipboard(this)" data-content="${escapeHtml(msg.content)}" title="Copy report">
+                <i class="bi bi-clipboard"></i>
+              </button>
+            </div>
+          </div>
+          <div class="p-3 rounded bg-dark border border-secondary text-light markdown-body salary-reply-box" style="word-break: break-word;">${parsedContent}</div>
+        `;
+        chatLog.appendChild(bubble);
+      }
+    });
+
+    chatLog.scrollTop = chatLog.scrollHeight;
+  }
+
+  function clearSalaryChat() {
+    if (!confirm("Reset salary research conversation history for this job?")) return;
+    fetch("/external-jobs/{{ job.id }}/salary-research/clear", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" }
+    })
+    .then(res => res.json())
+    .then(data => {
+      if (data.success) {
+        const chatLog = document.getElementById("salaryChatLog");
+        if (chatLog) {
+          chatLog.innerHTML = "";
+          chatLog.style.display = "none";
+        }
+        const followUpBox = document.getElementById("salaryFollowUpBox");
+        if (followUpBox) followUpBox.style.display = "none";
+
+        const initialBox = document.getElementById("salaryInitialBox");
+        if (initialBox) initialBox.style.display = "block";
+
+        const clearBtn = document.getElementById("salaryClearBtn");
+        if (clearBtn) clearBtn.style.display = "none";
+
+        const noteInput = document.getElementById("salaryNoteInput");
+        if (noteInput) noteInput.value = "";
+
+        showSalaryAlert("success", "Reset.", "Salary research history reset.");
+      }
+    })
+    .catch(err => {
+      showSalaryAlert("danger", "Reset Failed:", String(err));
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    renderSalaryReplies();
+    const salFollowUpInput = document.getElementById("salaryFollowUpInput");
+    if (salFollowUpInput) {
+      salFollowUpInput.addEventListener("input", updateSalaryInputStats);
+      salFollowUpInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          sendSalaryFollowUp();
+        }
+      });
+    }
+  });
 
   // Reader sizing
   let currentFontSize = 1.02;

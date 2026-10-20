@@ -224,6 +224,15 @@ class AssistantConfig(BaseModel):
     chat_dir: str = "data/chats"
 
 
+class SalaryResearchConfig(BaseModel):
+    """On-demand grounded salary research for job postings."""
+
+    model: str = "gemini-3.8-flash"
+    temperature: float = 0.2
+    max_tokens: int = 4096
+    chat_dir: str = "data/salary_chats"
+
+
 class ConcurrencyConfig(BaseModel):
     max_search_workers: int = 2
     max_details_workers: int = 3
@@ -360,6 +369,7 @@ class Config(BaseModel):
     cover_letter: CoverLetterConfig = Field(default_factory=CoverLetterConfig)
     recruiter_message: RecruiterMessageConfig = Field(default_factory=RecruiterMessageConfig)
     assistant: AssistantConfig = Field(default_factory=AssistantConfig)
+    salary_research: SalaryResearchConfig = Field(default_factory=SalaryResearchConfig)
     concurrency: ConcurrencyConfig = Field(default_factory=ConcurrencyConfig)
     execution: ExecutionConfig = Field(default_factory=ExecutionConfig)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)

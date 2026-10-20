@@ -1,6 +1,8 @@
 """Tests for web UI routes including German level filtering."""
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 from job_search.core.database import DatabaseManager, ScreeningResult
 from job_search.web.app import init_app
@@ -477,6 +479,10 @@ def test_assistant_chat_success_and_clear(db: DatabaseManager, configured_client
         assert detail_res.status_code == 200
         body = detail_res.get_data(as_text=True)
         assert "AI Application Assistant" in body
+        assert "Recruiter Message" in body
+        assert body.index("AI Application Assistant") < body.index("Recruiter Message")
+        assert 'id="ctx_narrative" value="narrative" checked' in body
+        assert 'rows="8"' in body
         assert "user-bubble" in body
         assert "model-bubble" in body
         assert "Hello" in body
@@ -487,6 +493,61 @@ def test_assistant_chat_success_and_clear(db: DatabaseManager, configured_client
         assert clear_res.status_code == 200
         job_cleared = db.get_selected_job(96010)
         assert job_cleared.assistant_chat_file is None
+
+
+def test_salary_research_routes(db: DatabaseManager, configured_client, tmp_path) -> None:
+    db.insert_job(96020, "kw", "loc")
+    db.update_job_details(96020, {"title": "Senior AI Lead", "company_name": "DeepTech GmbH", "description": "AI Lead position in Munich."})
+
+    # 404 for unknown job
+    assert configured_client.post("/jobs/99999/salary-research", json={"message": "hello"}).status_code == 404
+    assert configured_client.get("/jobs/99999/salary-research/history").status_code == 404
+    assert configured_client.post("/jobs/99999/salary-research/clear").status_code == 404
+
+    # Card rendering & positioning on job_detail page
+    detail_res = configured_client.get("/jobs/96020")
+    assert detail_res.status_code == 200
+    body = detail_res.get_data(as_text=True)
+    assert "AI Application Assistant" in body
+    assert "Grounded Salary Research & Fit" in body
+    assert "Recruiter Message" in body
+    # Strict order: AI Assistant -> Salary Research -> Recruiter Message
+    assert body.index("AI Application Assistant") < body.index("Grounded Salary Research & Fit") < body.index("Recruiter Message")
+    assert "gehalt.de" in body
+    assert "stepstone.de" in body
+    assert "kununu.com" in body
+    assert "robert half" in body
+
+    mock_report = "### Grounded Salary Report\nEstimated: €110,000 - €125,000"
+    mock_history = [
+        {"role": "user", "content": "Initial request", "timestamp": "2026-10-20 12:00:00"},
+        {"role": "model", "content": mock_report, "timestamp": "2026-10-20 12:01:00"},
+    ]
+
+    with patch("job_search.ai.salary_research.ask_salary_research", return_value=(mock_report, mock_history)), \
+         patch("job_search.core.config.load_secrets") as mock_secrets:
+        mock_secrets.return_value.gemini_api_keys = ["mock-key-123"]
+
+        res = configured_client.post(
+            "/jobs/96020/salary-research",
+            json={"is_initial": True, "user_note": "Targeting 15% bonus"},
+        )
+        assert res.status_code == 200
+        data = res.get_json()
+        assert data["success"] is True
+        assert data["reply"] == mock_report
+        assert len(data["history"]) == 2
+
+        # History endpoint
+        hist_res = configured_client.get("/jobs/96020/salary-research/history")
+        assert hist_res.status_code == 200
+        assert hist_res.get_json()["success"] is True
+
+        # Clear endpoint
+        clear_res = configured_client.post("/jobs/96020/salary-research/clear")
+        assert clear_res.status_code == 200
+        assert clear_res.get_json()["success"] is True
+
 
 
 def test_update_notes_save(db: DatabaseManager, client) -> None:

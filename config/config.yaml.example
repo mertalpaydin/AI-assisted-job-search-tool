@@ -82,6 +82,13 @@ assistant:
   max_tokens: 2048
   chat_dir: "data/chats"
 
+# Grounded Market Salary Research & Fit Analysis (live Google Search Grounding)
+salary_research:
+  model: "gemini-3.8-flash"
+  temperature: 0.2
+  max_tokens: 4096
+  chat_dir: "data/salary_chats"
+
 # Concurrency
 concurrency:
   max_search_workers: 2
