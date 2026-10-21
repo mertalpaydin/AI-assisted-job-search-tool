@@ -735,3 +735,24 @@ def test_escape_latex_unicode_punctuation() -> None:
     assert "\\%" in escaped
 
 
+
+
+def test_tagline_presets_and_latex_formatting() -> None:
+    from job_search.export.latex_exporter import (
+        TAGLINE_PRESETS,
+        default_tagline_for_archetype,
+        format_tagline_to_latex,
+    )
+
+    assert len(TAGLINE_PRESETS) >= 6
+    assert "STRATEGIC PROCUREMENT & SUPPLY CHAIN | DATA & ANALYTICS" in TAGLINE_PRESETS
+
+    # Test archetype defaults
+    assert "PROCUREMENT" in default_tagline_for_archetype("F").upper()
+    assert "DIGITAL" in default_tagline_for_archetype("A").upper()
+    assert "DATA SCIENCE" in default_tagline_for_archetype("E").upper()
+
+    # Test latex escaping and pipe divider conversion
+    formatted = format_tagline_to_latex("PROCUREMENT & SOURCING | AI & DATA")
+    assert r"\&" in formatted
+    assert r"$|$" in formatted

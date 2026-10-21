@@ -305,6 +305,7 @@ class TestShutdownIsFast:
         assert m.is_stale() is False
 
         conn = sqlite3.connect(db)                  # the edit a session ended on
+        time.sleep(0.05)
         conn.execute("INSERT INTO t (v) VALUES ('after')")
         conn.commit()
         conn.close()

@@ -100,6 +100,44 @@ def find_latex_compiler() -> str | None:
     return None
 
 
+TAGLINE_PRESETS: list[str] = [
+    "STRATEGIC PROCUREMENT & SUPPLY CHAIN | DATA & ANALYTICS",
+    "SENIOR PROCUREMENT LEADER | DIGITAL PROCUREMENT & S2P",
+    "STRATEGIC SOURCING & CATEGORY MANAGEMENT | SPEND ANALYTICS",
+    "PROCUREMENT & COMMERCIAL LEADERSHIP | APPLIED AI & AUTOMATION",
+    "DIGITAL PROCUREMENT TRANSFORMATION | DATA & AI",
+    "APPLIED DATA SCIENCE & ANALYTICS | STRATEGIC PROCUREMENT",
+    "DATA SCIENCE & AI/ML SPECIALIST | STRATEGIC PROCUREMENT",
+]
+
+
+def default_tagline_for_archetype(archetype: str | None) -> str:
+    """Select the most fitting default header tagline preset based on job archetype."""
+    arch = (archetype or "").strip().upper()
+    if arch == "F":
+        return "STRATEGIC PROCUREMENT & SUPPLY CHAIN | DATA & ANALYTICS"
+    elif arch == "A":
+        return "SENIOR PROCUREMENT LEADER | DIGITAL PROCUREMENT & S2P"
+    elif arch == "B":
+        return "PROCUREMENT & COMMERCIAL LEADERSHIP | APPLIED AI & AUTOMATION"
+    elif arch == "D":
+        return "APPLIED DATA SCIENCE & ANALYTICS | STRATEGIC PROCUREMENT"
+    elif arch in ("C", "E"):
+        return "DATA SCIENCE & AI/ML SPECIALIST | STRATEGIC PROCUREMENT"
+    return "STRATEGIC PROCUREMENT & SUPPLY CHAIN | DATA & ANALYTICS"
+
+
+def format_tagline_to_latex(tagline: str | None) -> str:
+    """Format the header tagline for LaTeX, escaping characters and formatting dividers."""
+    raw = (tagline or "").strip()
+    if not raw:
+        raw = "STRATEGIC PROCUREMENT & SUPPLY CHAIN | DATA & ANALYTICS"
+    if "|" in raw:
+        parts = [escape_latex(p.strip()) for p in raw.split("|") if p.strip()]
+        return r"\ \ $|$ \ \ ".join(parts)
+    return escape_latex(raw)
+
+
 def generate_cover_letter_pdf(
     job_id: int,
     db: DatabaseManager | None = None,
@@ -108,11 +146,13 @@ def generate_cover_letter_pdf(
     override_title: str | None = None,
     override_company: str | None = None,
     override_cl_text: str | None = None,
+    override_tagline: str | None = None,
 ) -> Path:
     """
     Generate a styled, single-page LaTeX cover letter PDF for a given job.
     
-    Supports live unsaved UI overrides for title, company name, and cover letter text.
+    Supports live unsaved UI overrides for title, company name, cover letter text,
+    and header tagline preset/custom text.
     Guarantees a 1-page layout by auto-adjusting body font size and margins if needed.
     """
     compiler = find_latex_compiler()
@@ -125,6 +165,11 @@ def generate_cover_letter_pdf(
     raw_title = (override_title.strip() if override_title is not None and override_title.strip() else (job.title if job else "Position"))
     raw_company = (override_company.strip() if override_company is not None and override_company.strip() else (job.company_name if job else "Company"))
     raw_cl_text = (override_cl_text.strip() if override_cl_text is not None and override_cl_text.strip() else (job.cover_letter_text if job else ""))
+    
+    raw_tagline = (override_tagline.strip() if override_tagline is not None and override_tagline.strip() else None)
+    if not raw_tagline:
+        raw_tagline = default_tagline_for_archetype(getattr(job, "archetype", None) if job else None)
+    formatted_tagline = format_tagline_to_latex(raw_tagline)
 
     if not raw_cl_text:
         raise ValueError(f"Job {job_id} has no cover letter text to render.")
@@ -135,6 +180,14 @@ def generate_cover_letter_pdf(
         raise FileNotFoundError(f"LaTeX template not found at {template_path}")
 
     template_str = template_path.read_text(encoding="utf-8")
+    if "VAR_HEADER_TAGLINE" in template_str:
+        template_str = template_str.replace("VAR_HEADER_TAGLINE", formatted_tagline)
+    else:
+        template_str = re.sub(
+            r"DATA SCIENCE & AI/ML SPECIALIST\s*\\\\\s*\$\|\$\s*\\\\\s*STRATEGIC PROCUREMENT",
+            formatted_tagline,
+            template_str,
+        )
 
     # Candidate Info from cv.yaml
     candidate_name = "Applicant Name"

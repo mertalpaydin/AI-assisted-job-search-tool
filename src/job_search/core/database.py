@@ -199,7 +199,7 @@ ARCHETYPE_LABELS: dict[str, str] = {
     "C": "AI / Data Product",
     "D": "Applied Data Science",
     "E": "Generic AI / ML",
-    "F": "Procurement (fallback)",
+    "F": "Procurement & Strategic Sourcing",
     "none": "No family",
 }
 

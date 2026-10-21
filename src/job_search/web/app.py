@@ -28,6 +28,10 @@ from job_search.core.database import (
     CLEAN_ORDERS,
     DatabaseManager,
 )
+from job_search.export.latex_exporter import (
+    TAGLINE_PRESETS,
+    default_tagline_for_archetype,
+)
 from job_search.scraping.external.orchestrator import DEFAULT_PROVIDERS
 from job_search.skills.experimentation import ABTestEngine, HypothesisTestResult
 from job_search.utils.formatting import clean_cover_letter_text
@@ -681,7 +685,9 @@ def job_detail(job_id: int):
                            assistant_model=assistant_model,
                            salary_chat_history=salary_chat_history,
                            salary_model=salary_model,
-                           skills=skills)
+                           skills=skills,
+                           tagline_presets=TAGLINE_PRESETS,
+                           default_tagline=default_tagline_for_archetype(job.archetype))
 
 
 @app.route("/jobs/<int:job_id>/status", methods=["POST"])
@@ -1105,6 +1111,10 @@ def download_cover_letter_pdf(job_id: int):
         request.form.get("cover_letter_text")
         or request.args.get("cover_letter_text")
     )
+    override_tagline = (
+        request.form.get("header_tagline")
+        or request.args.get("header_tagline")
+    )
 
     # Workaround / Auto-save live draft to DB so edits are preserved persistently
     if override_cl_text and override_cl_text.strip():
@@ -1137,6 +1147,7 @@ def download_cover_letter_pdf(job_id: int):
             override_title=override_title,
             override_company=override_company,
             override_cl_text=override_cl_text,
+            override_tagline=override_tagline,
         )
         
         rel_path = str(pdf_path.resolve())
@@ -2127,6 +2138,8 @@ def external_job_detail(job_id: int):
         salary_chat_history=salary_chat_history,
         salary_model=salary_model,
         skills=skills,
+        tagline_presets=TAGLINE_PRESETS,
+        default_tagline=default_tagline_for_archetype(job.get("archetype")),
     )
 
 
@@ -2285,6 +2298,7 @@ def export_external_job_pdf(job_id: int):
     effective_title = (override_title.strip() if override_title and override_title.strip() else job.get("title", ""))
     effective_company = (override_company.strip() if override_company and override_company.strip() else job.get("company_name", ""))
     cl_text = (override_cl_text.strip() if override_cl_text and override_cl_text.strip() else (job.get("cover_letter_text") or "").strip())
+    override_tagline = (request.form.get("header_tagline") or request.args.get("header_tagline"))
 
     if not cl_text:
         if request.method == "POST" or request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.is_json:
@@ -2302,6 +2316,7 @@ def export_external_job_pdf(job_id: int):
             override_title=effective_title,
             override_company=effective_company,
             override_cl_text=cl_text,
+            override_tagline=override_tagline,
         )
         rel_path = str(pdf_path.resolve())
 

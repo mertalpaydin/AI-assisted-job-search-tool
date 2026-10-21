@@ -27,6 +27,9 @@ class TestArchetypeConstants:
     def test_none_is_a_valid_archetype(self) -> None:
         assert "none" in ARCHETYPES
 
+    def test_family_f_label_is_procurement_and_strategic_sourcing(self) -> None:
+        assert ARCHETYPE_LABELS["F"] == "Procurement & Strategic Sourcing"
+
 
 class TestGuidanceSelection:
     @pytest.mark.parametrize("family", ALL_FAMILIES)

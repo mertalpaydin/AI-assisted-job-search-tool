@@ -329,6 +329,28 @@
             </div>
           </div>
 
+          <div class="mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label class="form-label text-muted small mb-0"><i class="bi bi-card-heading me-1"></i>PDF Header Tagline / Subtitle</label>
+              <span class="text-muted" style="font-size: 0.75rem;">Preset or custom edit</span>
+            </div>
+            <div class="input-group input-group-sm">
+              <input type="text" id="pdfHeaderTagline" name="header_tagline" class="form-control text-light bg-dark border-secondary"
+                     value="{{ default_tagline or 'STRATEGIC PROCUREMENT & SUPPLY CHAIN | DATA & ANALYTICS' }}"
+                     placeholder="e.g. STRATEGIC PROCUREMENT & SUPPLY CHAIN | DATA & ANALYTICS">
+              <select id="pdfHeaderPresetSelect" class="form-select text-light bg-dark border-secondary" style="max-width: 250px;"
+                      onchange="if(this.value) { document.getElementById('pdfHeaderTagline').value = this.value; }">
+                <option value="" selected disabled>Presets...</option>
+                {% for preset in (tagline_presets or []) %}
+                <option value="{{ preset }}">{{ preset }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="form-text text-muted" style="font-size: 0.72rem;">
+              Select a preset from the dropdown or edit directly. Appears below your name on the generated PDF.
+            </div>
+          </div>
+
           <div id="clEditContainer">
             <textarea name="cover_letter_text" class="cl-textarea mb-3" rows="12" id="coverLetterText">{{ job.cover_letter_text }}</textarea>
           </div>
@@ -859,6 +881,7 @@
     const alertDiv = document.getElementById("pdfAlert");
     const titleInput = document.getElementById("pdfJobTitle");
     const companyInput = document.getElementById("pdfCompanyName");
+    const taglineInput = document.getElementById("pdfHeaderTagline");
     const textInput = document.getElementById("coverLetterText");
 
     if (!btn) return;
@@ -869,6 +892,7 @@
     const formData = new FormData();
     if (titleInput) formData.append("job_title", titleInput.value);
     if (companyInput) formData.append("company_name", companyInput.value);
+    if (taglineInput) formData.append("header_tagline", taglineInput.value);
     if (textInput) formData.append("cover_letter_text", textInput.value);
 
     fetch("/external-jobs/{{ job.id }}/cover-letter/pdf", {

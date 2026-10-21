@@ -3,7 +3,7 @@
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![uv](https://img.shields.io/badge/packaged%20with-uv-DE5FE9?logo=astral&logoColor=white)
 ![Flask](https://img.shields.io/badge/Web%20UI-Flask-000000?logo=flask&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-578%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-646%20passing-2ea44f)
 ![A/B Testing](https://img.shields.io/badge/A%2FB%20Testing-Z--Test%20%7C%20FDR-orange)
 ![Skill Extraction](https://img.shields.io/badge/Skill%20Extraction-Open--Vocabulary-blue)
 ![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)
@@ -33,7 +33,7 @@ Automates LinkedIn job discovery, external job-board search (Indeed, Bundesagent
 - **On-Demand Recruiter Messages** — A button on the job page drafts a LinkedIn outreach message and returns it in the same request, because a message you want *now* is worth nothing an hour later — this is the one AI path in the tool that does not hand work to a background worker. Two forms share one instruction set so the voice cannot drift between them: a **connection note**, held under LinkedIn's hard 300-character ceiling, and an **InMail** of a few short paragraphs. The draft is editable, saved against the job, and one click from the clipboard. An overlong note is rejected rather than trimmed — LinkedIn would refuse to send it anyway, and a request clipped mid-word is worse than pressing the button again.
 - **On-Demand AI Application Assistant** — An interactive, context-aware assistant positioned prominently on job detail pages to answer application form questions, craft custom responses, and analyze fit. Users can dynamically select which context to attach (Job Description, Candidate CV, Generated Cover Letter, AI Screening Assessment, and Career Narrative, with Career Narrative checked by default) in an expanded message editor. Supports multi-turn conversations stored in lightweight JSON files on disk (`data/chats/<job_id>.json`), rendered with markdown and copy-to-clipboard, with quick prompt starters and configurable default model (`gemini-3.8-flash`).
 - **Grounded Market Salary Research & Fit Analysis** — An on-demand compensation intelligence system on job detail pages powered by live Google Search Grounding (`google-genai`). Forces grounded search across authoritative German salary benchmark sources (`gehalt.de`, `stepstone.de`, `kununu.com`, `pageexecutive.com`, `roberthalf.de`). Prioritizes recent data, transparently applies annualized wage inflation adjustments (~3–4% p.a.) to older benchmarks, and analyzes the candidate's CV, career narrative, and full job description to recommend realistic base, bonus, and target percentile positioning with negotiation talking points. Supports multi-turn conversations stored in lightweight JSON files on disk (`data/salary_chats/<job_id>.json` and `data/salary_chats/ext_<job_id>.json`).
-- **1-Page LaTeX Cover Letter PDF Exporter** — Automated 1-page LaTeX cover letter compiler using local MiKTeX (`xelatex` / `pdflatex`). Features a centered executive header, tagline, transparent signature image, dynamic "a/an" article selection, name-derived sign-off matching, balanced bottom margin and vertical spacing, and an auto-fitting font-size algorithm with length-based vertical centering to guarantee single-page output. Includes live subject line & company name override fields and live compilation across both LinkedIn and external jobs.
+- **1-Page LaTeX Cover Letter PDF Exporter** — Automated 1-page LaTeX cover letter compiler using local MiKTeX (`xelatex` / `pdflatex`). Features a centered executive header with dynamic tagline presets (auto-mapped to role families or customized on the fly), transparent signature image, dynamic "a/an" article selection, name-derived sign-off matching, balanced bottom margin and vertical spacing, and an auto-fitting font-size algorithm with length-based vertical centering to guarantee single-page output. Includes live subject line, company name, and editable header tagline override fields with instant compilation across both LinkedIn and external jobs.
 - **Germany-Wide Search & Drive Times** — An optional second LinkedIn search (`search.wide`, geo `101282230` Germany) with its own short keyword list and page budget runs inside the same scheduled pipeline. Its jobs live in `jobs.db` with `search_scope = 'wide'`, get details and language detection as usual, and are listed on their own **Germany (wide)** page — but are **never auto-screened**; screen them on demand. Local searches run first each cycle, and a job the local search also finds is moved to the local scope, so no job appears in both views. Each job's city gets an approximate **drive time from home** (OpenStreetMap Nominatim + public OSRM, free and keyless), cached per city, shown as a coloured badge and filterable (≤2h / ≤2.5h / ≤3h / ≤3.5h). Wrong values can be corrected by hand on the job page or with `uv run job-search drive-times set "Wesel, Germany" 2:55`. The import page asks which scope a pasted job belongs to.
 - **External Job Boards** — A separate search over **Indeed** (via [JobSpy](https://github.com/speedyapply/JobSpy)) and the **Bundesagentur für Arbeit** official API, with optional **SerpApi** (Google for Jobs) and **RapidAPI JSearch** providers when keys are configured. Results go to their own database (`data/external_jobs.db`) so LinkedIn data is never touched. They pass the same title prefilter and blocked-company list as LinkedIn, and each posting is checked against `jobs.db` so a job you have already seen or applied to on LinkedIn is flagged with its LinkedIn status. Screening and cover letters are on-demand per job, with complete feature parity to LinkedIn jobs (custom instructions, editable subject line/company overrides, and 1-page LaTeX PDF generation).
 - **Job Expiration Cleaner** — Detects expired or closed LinkedIn postings using the authenticated session with request pacing and rate-limit backoff (`uv run job-search clean`).
@@ -419,7 +419,7 @@ Open `http://127.0.0.1:5000/` in your browser.
 | **Runner** | Session health, active backlog vs cumulative stats, schedule pause/resume, stop & force-stop for a run owned by any process, batch collection with per-batch abandon, start-run, clear-errors, and live logs |
 | **Import Jobs** | Add jobs manually by URL |
 | **External Jobs** | Postings from Indeed, Arbeitsagentur and the optional providers, with multi-select source, status and LinkedIn-match filters (e.g. hide jobs already applied to on LinkedIn), language, date range and free-text search. Each job page offers on-demand AI screening, cover letter generation and editing, PDF export, the AI Application Assistant, Grounded Salary Research, and applied / skipped / expired tracking. The Runner page has a separate External Search card with its own start/stop and live log |
-| **Job Detail** | Live-editable **Job Title**, **Company Name**, and **Cover Letter Text**; Scrape Date; MS Word clipboard formatter; **Cover Letter Instructions** (injected directly into prompt with Save & Regenerate); **Export Prompt** (exact system + user prompt for that job); Delete/Regenerate cover letter; instant **1-Page "Generate PDF"** compiler; interactive **AI Application Assistant** with customizable context, expanded editor, and multi-turn chat; on-demand **Grounded Salary Research** with live German market benchmarks and fit analysis; on-demand **Recruiter Message** in either LinkedIn form |
+| **Job Detail** | Live-editable **Job Title**, **Company Name**, **PDF Header Tagline** (with 7 archetype-mapped presets + custom editing), and **Cover Letter Text**; Scrape Date; MS Word clipboard formatter; **Cover Letter Instructions** (injected directly into prompt with Save & Regenerate); **Export Prompt** (exact system + user prompt for that job); Delete/Regenerate cover letter; instant **1-Page "Generate PDF"** compiler; interactive **AI Application Assistant** with customizable context, expanded editor, and multi-turn chat; on-demand **Grounded Salary Research** with live German market benchmarks and fit analysis; on-demand **Recruiter Message** in either LinkedIn form |
 
 ### Screenshots
 
@@ -450,7 +450,8 @@ Open `http://127.0.0.1:5000/` in your browser.
 When clicking **"Generate PDF"** on the Web UI or calling the exporter:
 - PDF is compiled using your local MiKTeX installation (`xelatex` / `pdflatex`).
 - Saved to `export.pdf_dir` (e.g. `Applicant_Name_CoverLetter_[Company].pdf`).
-- Features a centered executive header and tagline, transparent signature image, dynamic "a/an" article selection (`an AI Engineer` vs `a Data Scientist`), name-derived sign-off matching, length-based vertical centering, and an auto-fitting font-size algorithm that guarantees a single page.
+- Features a centered executive header with dynamic tagline presets (e.g., *Strategic Procurement & Supply Chain | Data & Analytics*, *Senior Procurement Leader | Digital Procurement & S2P*, *Applied Data Science & Analytics | Strategic Procurement*), editable on the fly in the Web UI.
+- Transparent signature image, dynamic "a/an" article selection (`an AI Engineer` vs `a Data Scientist`), name-derived sign-off matching, length-based vertical centering, and an auto-fitting font-size algorithm that guarantees a single page.
 
 ### Text & CSV Exports
 - **Text Files**: Written to `export.output_dir` (e.g. `Company_Title_JobId.txt`) with metadata, match score, notes, and cover letter.
@@ -464,7 +465,7 @@ When clicking **"Generate PDF"** on the Web UI or calling the exporter:
 uv run pytest tests/ -v
 ```
 
-531 automated unit tests covering:
+646 automated unit tests covering:
 - Database CRUD, WAL-mode transaction safety, busy timeout, and schema migrations (up to v14)
 - Database performance indexes, query consolidation, in-memory pipeline stats TTL caching, and WAL checkpointing
 - Pydantic configuration schemas and `.env` credentials loading
@@ -486,7 +487,7 @@ uv run pytest tests/ -v
 - Prompt template manager and markdown formatting
 - Job cleaner & expiration detection (including query prioritization)
 - Flask Web UI routes, active backlog separation, unscreened queue, MS Word line-break formatting, and live PDF endpoints
-- 1-Page LaTeX PDF compiler, dynamic article logic, and sign-off spacing
+- 1-Page LaTeX PDF compiler, dynamic tagline presets, dynamic article logic, and sign-off spacing
 - External job search: provider parsing (incl. missing JobSpy values), stable IDs across runs, per-job fault tolerance, LinkedIn matching and stale-match clearing, filters and stats, and on-demand screening / cover letters
 
 ---
@@ -533,7 +534,7 @@ uv run pytest tests/ -v
 │       ├── skills/                  # Open-vocabulary extractor, normalizer, dispersion harvester, A/B engine
 │       ├── utils/                   # Logging (loguru), Gemini API key rotation, formatting helpers
 │       └── web/                     # Flask web dashboard (templates, static CSS, routes)
-└── tests/                           # Unit test suite (578 tests)
+└── tests/                           # Unit test suite (646 tests)
 ```
 
 ---
