@@ -106,7 +106,7 @@ def build_salary_research_prompt(
     desc = getattr(job, "description", None) or "No description provided."
 
     parts = [
-        f"Please perform comprehensive, grounded salary research for this specific position in Germany:\n",
+        f"Please perform grounded salary research for this specific position in Germany:\n",
         f"- **Job Title**: {title}",
         f"- **Company**: {company}",
         f"- **Location**: {location}",
@@ -134,18 +134,18 @@ def build_salary_research_prompt(
         "   - other reputable German compensation benchmarks (e.g. Kienbaum, Hays, relevant tariff/collective agreements like IG Metall or TVöD if applicable).",
         "2. **RECENCY & INFLATION / AGING CALCULATIONS**:",
         "   - Prioritize recent (2024-2026) data.",
-        "   - If you cite data from 2-4 years ago (e.g., 2022 or 2023), explicitly state the year and calculate an annualized wage growth / inflation adjustment (typically ~3.0% to 4.0% per annum in Germany) to bring the benchmark to current 2026 levels.",
+        "   - If citing data from 2-4 years ago (e.g., 2022 or 2023), explicitly state the year and calculate an annualized wage growth / inflation adjustment (~3.0% to 4.0% per annum in Germany) to bring the benchmark to current 2026 levels.",
         "3. **CANDIDATE FIT & SENIORITY POSITIONING**:",
-        "   - Cross-reference the role's requirements with the candidate's profile (10+ years procurement & supply chain leadership + completed Master's in Applied Data Science / AI with practical LLM/agentic forecasting projects, 1.2 graduation grade, German work permit, Atlassian Agile certification).",
-        "   - Pinpoint where in the salary band (e.g. 25th percentile, Median, 75th percentile, or 90th percentile) the candidate realistically belongs and provide the justification.",
-        "4. **OUTPUT FORMAT**:",
-        "   Provide a structured markdown report:",
-        "   - **Executive Summary & Target Compensation** (Base, Bonus/Variable, Total target)",
-        "   - **Benchmark Range by Source Table** (Source, Sample Title, Location/Scope, Reported Salary, Year, 2026 Adjusted Value)",
-        "   - **Company & Location Nuances** (Kununu ratings/salaries for this employer if found, city/regional weighting for Munich/Frankfurt vs national)",
-        "   - **Candidate Positioning & Fit Rationale** (Why candidate qualifies for the recommended bracket based on CV/Narrative vs JD)",
-        "   - **Negotiation Strategy** (Floor, Realistic target, High anchor, and key JD leverage points)",
-        "   - **Sources & Grounding References** (Direct citations and URLs from the grounded web search).",
+        "   - Pinpoint where in the salary band (e.g. Median, 75th percentile, or 90th percentile) the candidate realistically belongs based on their background (10+ yrs procurement/spend leadership + Applied AI/LLM Master's with 1.2 grade).",
+        "4. **OUTPUT FORMAT & BREVITY CONSTRAINTS (CRITICAL)**:",
+        "   - Target length: **250 to 350 words total**. Deliver a high-density, scannable executive summary card suitable for a live chat widget.",
+        "   - **DO NOT** regurgitate the candidate's CV or re-quote long excerpts from the job description.",
+        "   - **DO NOT** write full conversational role-play scripts in this initial turn (summarize anchors as bullets; detailed scripts will be generated on request in follow-up chat turns).",
+        "   - Structure your output strictly as follows:",
+        "     - **🎯 Target Compensation Recommendation**: A compact markdown table with columns [Component, Conservative / Floor, Target / Median, High Anchor] for Base Salary, Variable/Bonus, and Total Target Cash (OTE), followed by 1 line noting the percentile positioning.",
+        "     - **📊 Grounded Market Benchmarks (2026 Adjusted)**: A concise table with max 3-4 grounded sources: columns [Source, Benchmark Role / Scope, Reported Data, 2026 Equivalent].",
+        "     - **⚖️ Fit Rationale & Tactical Levers**: Exactly 3 concise bullet points: (1) dual-domain advantage vs JD requirements, (2) company/location nuance (e.g. tariff vs AT, Frankfurt/Munich factor), (3) key high anchor & walk-away floor rationale.",
+        "     - **Follow-up Prompt**: End with a single italicized sentence: *'💡 Ask below for full interview negotiation scripts, specific benefit/bonus trade-offs, or company-specific Kununu breakdowns.'*",
     ])
 
     return "\n".join(parts)
@@ -165,7 +165,7 @@ def _call_gemini_salary(
 
     model_name = getattr(cfg, "model", "gemini-3.8-flash")
     temperature = getattr(cfg, "temperature", 0.2)
-    max_tokens = getattr(cfg, "max_tokens", 4096)
+    max_tokens = getattr(cfg, "max_tokens", 2048)
 
     response = client.models.generate_content(
         model=model_name,
@@ -199,9 +199,11 @@ def _call_gemini_salary(
                 if uri and uri not in [s[1] for s in web_sources]:
                     web_sources.append((title, uri))
 
-        if web_sources and "### Retrieved Grounding Sources" not in text and "Grounding Sources" not in text:
+        lower_text = text.lower()
+        has_sources = any(k in lower_text for k in ["retrieved web sources", "retrieved grounding sources", "### sources", "## sources"])
+        if web_sources and not has_sources:
             text += "\n\n### Retrieved Web Sources:\n"
-            for t, u in web_sources[:8]:
+            for t, u in web_sources[:4]:
                 text += f"- [{t}]({u})\n"
 
     return text
@@ -244,10 +246,13 @@ def ask_salary_research(
         "1. STRICT GROUNDING: You MUST use Google Search to retrieve current, real-world salary data. Do not hallucinate or guess salary figures. "
         "Explicitly ground your research on gehalt.de, stepstone.de, kununu.com, pageexecutive.com, and roberthalf.de.\n"
         "2. RECENCY & CALCULATIONS: Give recent figures (2024-2026) the highest weight. When citing older benchmarks (e.g. 2022-2023), "
-        "transparently calculate and show standard annual cost-of-living / wage inflation adjustments (~3-4% p.a.) to arrive at the current 2026 equivalent.\n"
-        "3. EVIDENCE-BASED CANDIDATE FIT: Use the candidate's CV and career narrative below to evaluate where their seniority and dual-domain "
+        "transparently calculate standard annual cost-of-living / wage inflation adjustments (~3-4% p.a.) to arrive at the current 2026 equivalent.\n"
+        "3. EVIDENCE-BASED CANDIDATE FIT: Use the candidate's profile to evaluate where their seniority and dual-domain "
         "expertise (leadership + modern applied AI) falls within the market range.\n"
-        "4. HONESTY: If data for a specific small employer is sparse on Kununu, use comparable companies of similar size, industry, and city.\n\n"
+        "4. CONCISENESS & CONVERSATION-FIRST DESIGN (CRITICAL): The user reads your output in a live web chat widget. "
+        "Keep initial research answers concise (~250-350 words). Never regurgitate their resume or copy large job description text back to them. "
+        "Summarize benchmarks and levers cleanly. Detailed negotiation scripts, benefit trade-offs, and tariff drilldowns belong in follow-up chat turns when asked.\n"
+        "5. HONESTY: If data for a specific small employer is sparse on Kununu, use comparable companies of similar size, industry, and city.\n\n"
         f"### Candidate Profile:\n{cand_context}"
     )
 
