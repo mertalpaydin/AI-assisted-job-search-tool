@@ -311,6 +311,7 @@ def jobs():
     sort_dir       = request.args.get("dir", "desc")
     search         = request.args.get("search", "").strip()
     remote_filter  = request.args.get("remote", "")   # "1" remote-only, "-1" hide-remote
+    potentially_remote_filter = request.args.get("pr", request.args.get("pot_remote", "")).strip()
     cl_filter      = request.args.get("cl_ready", "")
     date_from      = request.args.get("date_from", "")
     date_to        = request.args.get("date_to", "")
@@ -337,6 +338,7 @@ def jobs():
     company_counts = db.get_company_counts(
         selected_only=True,
         status=status_filter, remote_filter=remote_filter,
+        potentially_remote_filter=potentially_remote_filter,
         date_from=date_from, date_to=date_to,
         search=search, cl_ready=bool(cl_filter),
         exclude_companies=all_excluded or None,
@@ -354,6 +356,7 @@ def jobs():
         sort_by=sort_by, sort_dir=sort_dir,
         search=search, status=status_filter,
         remote_filter=remote_filter,
+        potentially_remote_filter=potentially_remote_filter,
         cl_ready=bool(cl_filter),
         date_from=date_from, date_to=date_to,
         exclude_companies=all_excluded or None,
@@ -378,6 +381,7 @@ def jobs():
         cl_mode=get_cl_mode(),
         search_query=search,
         remote_filter=remote_filter, cl_filter=cl_filter,
+        potentially_remote_filter=potentially_remote_filter,
         date_from=date_from, date_to=date_to,
         company_counts=company_counts,
         exclude_companies=exclude_companies,
@@ -431,6 +435,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
     sort_dir       = request.args.get("dir", "desc")
     search         = request.args.get("search", "").strip()
     remote_filter  = request.args.get("remote", "")
+    potentially_remote_filter = request.args.get("pr", request.args.get("pot_remote", "")).strip()
     cl_filter      = request.args.get("cl_ready", "")
     date_from      = request.args.get("date_from", "")
     date_to        = request.args.get("date_to", "")
@@ -459,6 +464,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
     company_counts = db.get_company_counts(
         selected_only=False,
         status=status_filter, remote_filter=remote_filter,
+        potentially_remote_filter=potentially_remote_filter,
         date_from=date_from, date_to=date_to,
         search=search, cl_ready=bool(cl_filter),
         exclude_companies=all_excluded or None,
@@ -480,6 +486,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
         sort_by=sort_by, sort_dir=sort_dir,
         search=search, status=status_filter,
         remote_filter=remote_filter,
+        potentially_remote_filter=potentially_remote_filter,
         cl_ready=bool(cl_filter),
         date_from=date_from, date_to=date_to,
         exclude_companies=all_excluded or None,
@@ -511,6 +518,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
         cl_mode=get_cl_mode(),
         search_query=search,
         remote_filter=remote_filter, cl_filter=cl_filter,
+        potentially_remote_filter=potentially_remote_filter,
         date_from=date_from, date_to=date_to,
         company_counts=company_counts,
         exclude_companies=exclude_companies,
@@ -549,6 +557,7 @@ def jobs_unscreened():
     sort_dir       = request.args.get("dir", "desc")
     search         = request.args.get("search", "").strip()
     remote_filter  = request.args.get("remote", "")
+    potentially_remote_filter = request.args.get("pr", request.args.get("pot_remote", "")).strip()
     cl_filter      = request.args.get("cl_ready", "")
     date_from      = request.args.get("date_from", "")
     date_to        = request.args.get("date_to", "")
@@ -576,6 +585,7 @@ def jobs_unscreened():
     company_counts = db.get_company_counts(
         selected_only=False,
         status=status_filter, remote_filter=remote_filter,
+        potentially_remote_filter=potentially_remote_filter,
         date_from=date_from, date_to=date_to,
         search=search, cl_ready=bool(cl_filter),
         exclude_companies=all_excluded or None,
@@ -597,6 +607,7 @@ def jobs_unscreened():
         sort_by=sort_by, sort_dir=sort_dir,
         search=search, status=status_filter,
         remote_filter=remote_filter,
+        potentially_remote_filter=potentially_remote_filter,
         cl_ready=bool(cl_filter),
         date_from=date_from, date_to=date_to,
         exclude_companies=all_excluded or None,
@@ -628,6 +639,7 @@ def jobs_unscreened():
         cl_mode=get_cl_mode(),
         search_query=search,
         remote_filter=remote_filter, cl_filter=cl_filter,
+        potentially_remote_filter=potentially_remote_filter,
         date_from=date_from, date_to=date_to,
         company_counts=company_counts,
         exclude_companies=exclude_companies,

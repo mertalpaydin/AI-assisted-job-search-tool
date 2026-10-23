@@ -13,11 +13,12 @@
                   kw=keyword_filter, ger=german_filter, mm=min_match, at=apply_type,
                   ar=archetype_filter, pf=prefilter_filter, sz=size_filter,
                   sc=screened_filter, lg=language_filter, sel=selected_filter,
-                  md=max_drive, ar2=search_area) -%}
+                  md=max_drive, ar2=search_area, pr=potentially_remote_filter) -%}
   {{ base_url if base_url else ("/jobs/all" if show_all else "/jobs") }}?page={{ p }}&sort={{ s }}&dir={{ d }}
   {%- if st %}&status={{ st }}{% endif %}
   {%- if sq %}&search={{ sq | urlencode }}{% endif %}
   {%- if rm %}&remote={{ rm }}{% endif %}
+  {%- if pr %}&pr={{ pr }}{% endif %}
   {%- if cl %}&cl_ready=1{% endif %}
   {%- if mm %}&min_match={{ mm }}{% endif %}
   {%- if df %}&date_from={{ df }}{% endif %}
@@ -56,7 +57,7 @@
     {{ page_title if page_title else ("All Scraped Jobs" if show_all else "Selected Jobs") }}
     <span class="badge bg-secondary ms-2">{{ total }}</span>
   </h4>
-  {% if status_filter or search_query or remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or (search_area and search_area != 'local') %}
+  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or (search_area and search_area != 'local') %}
   <a href="{{ current_base }}" class="btn btn-sm btn-outline-secondary">
     <i class="bi bi-x me-1"></i>Clear all filters
   </a>
@@ -94,6 +95,11 @@
   <a href="{{ page_url(p=1, rm='' if remote_filter == '-1' else '-1') }}"
      class="btn btn-sm {{ 'btn-secondary' if remote_filter == '-1' else 'btn-outline-secondary' }}">
     <i class="bi bi-wifi-off me-1"></i>Hide remote
+  </a>
+  <a href="{{ page_url(p=1, pr='' if potentially_remote_filter == '1' else '1') }}"
+     class="btn btn-sm {{ 'btn-info' if potentially_remote_filter == '1' else 'btn-outline-info' }}"
+     title="Filter for jobs whose title or description indicates remote work">
+    <i class="bi bi-house-door me-1"></i>Potentially remote
   </a>
 
   {# Search area: which search found the job (All Jobs only) #}
@@ -709,6 +715,8 @@
           {% endif %}
           {% if job.workRemoteAllowed %}
           <span class="badge bg-success-subtle text-success ms-1 small border border-success-subtle">Remote</span>
+          {% elif job.potentially_remote %}
+          <span class="badge bg-info-subtle text-info ms-1 small border border-info-subtle" title="Text indicates remote work">Potentially remote</span>
           {% endif %}
         </td>
         {% if show_drive %}

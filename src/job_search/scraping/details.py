@@ -9,7 +9,12 @@ import requests
 from loguru import logger
 
 from job_search.core.config import Config
-from job_search.core.database import DatabaseManager, is_auto_screen_eligible, is_fully_remote
+from job_search.core.database import (
+    DatabaseManager,
+    is_auto_screen_eligible,
+    is_fully_remote,
+    is_potentially_remote,
+)
 from job_search.core.prefilter import DetailsPrefilter
 from job_search.core.state import ShutdownCoordinator
 from job_search.scraping.auth import make_headers
@@ -264,6 +269,10 @@ class DetailsWorker:
 
         lang = fields["detected_language"]
         ratio = fields["german_stopword_ratio"]
+
+        fields["potentially_remote"] = 1 if is_potentially_remote(
+            fields.get("title"), fields.get("description")
+        ) else 0
 
         self._db.update_job_details(job_id, fields)
 

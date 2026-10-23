@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -87,7 +88,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     german_stopword_ratio REAL,
     assistant_chat_file TEXT,
     user_notes TEXT,
-    header_tagline TEXT
+    header_tagline TEXT,
+    potentially_remote INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS screening_results (
@@ -289,6 +291,7 @@ class SelectedJobRow:
     drive_minutes: int | None = None
     drive_source: str | None = None
     header_tagline: str | None = None
+    potentially_remote: int | None = 0
 
     @property
     def is_easy_apply(self) -> bool:
@@ -362,6 +365,7 @@ _JOBS_COLUMNS: frozenset[str] = frozenset({
     "recruiter_message", "recruiter_message_kind", "recruiter_message_at",
     "detected_language", "german_stopword_ratio",
     "location_key", "header_tagline",
+    "potentially_remote",
 })
 
 # Company size, as a single upper bound the buckets can be cut against.
@@ -490,6 +494,106 @@ def is_fully_remote(workplace_types: Any, work_remote_allowed: Any) -> bool:
     if types:
         return any(str(t).endswith("fs_workplaceType:2") for t in types)
     return bool(work_remote_allowed)
+
+
+# Technical false positives (e.g. remote sensing, remote desktop, remote control)
+_RE_TECHNICAL_REMOTE = re.compile(
+    r'\bremote\s+(sensing|control|controlled|desktop|procedure|access|monitoring|inspection|pilot|sensing\w*)\b',
+    re.IGNORECASE,
+)
+
+# Explicit negative indicators that state the role is NOT remote
+_RE_NEGATIVE_REMOTE = re.compile(
+    r'(\bnot\s+open\s+to\s+(100%\s*)?remote\b|'
+    r'\bnot\s+(a\s+)?(100%\s*)?remote\b|'
+    r'\bno\s+remote\b|'
+    r'\bnot\s+possible\s+to\s+work\s+remotely\b|'
+    r'\bno\s+option\s+for\s+(100%\s*)?remote\b|'
+    r'\bcannot\s+be\s+done\s+remotely\b|'
+    r'\bis\s+not\s+(a\s+)?(fully\s+)?remote\b|'
+    r'\bnot\s+available\s+as\s+a\s+fully\s+remote\b|'
+    r'\bthis\s+is\s+not\s+a\s+(fully\s+)?remote\b|'
+    r'\brequires?\s+on-site\s+attendance\b|'
+    r'\bnot\s+fully\s+remote\b)',
+    re.IGNORECASE,
+)
+
+# Contextual false positive phrases (benefits during pregnancy, student cohorts, corporate mandates)
+_RE_CONTEXT_EXCLUDE_REMOTE = re.compile(
+    r'(\bremote\s+work\s+option\s+during\s+pregnancy\b|'
+    r'\bremote-first\s+cohorts\b|'
+    r'\bpeople\s+at\s+.*who\s+have\s+come\s+from\s+fully\s+remote\b|'
+    r'\bemployees\s+must\s+spend\s+at\s+least\s+\d+%\s+in-office\b|'
+    r'\banchor\s+days\b)',
+    re.IGNORECASE,
+)
+
+# Positive Title signals
+_RE_TITLE_REMOTE = re.compile(
+    r'(\bremote\b|100%\s*remote|fully\s*remote|full\s*remote|home\s*office|homeoffice|deutschlandweit)',
+    re.IGNORECASE,
+)
+
+# Positive Description signals (Strong remote / Work anywhere in Germany / Remote Option)
+_RE_DESC_REMOTE = re.compile(
+    r'(\b100\s*%\s*(remote|home\s*office|homeoffice|mobil|wfh)\b|'
+    r'\b(fully|full)\s*remote\b|'
+    r'\bfull-remote\b|'
+    r'\bremote-first\b|'
+    r'\bremote\s*first\b|'
+    r'\bwork\s+(from\s+)?anywhere\s+(in\s+germany|across\s+germany|deutschlandweit)\b|'
+    r'\banywhere\s+in\s+germany\b|'
+    r'\bwork\s+remotely\s+(from\s+anywhere|from\s+home)\s+in\s+germany\b|'
+    r'\bentirely\s+remote\b|'
+    r'\bcompletely\s+remote\b|'
+    r'\bpermanent(ly)?\s+(full\s+)?remote\b|'
+    r'\bortsunabh[äa]ngig\b|'
+    r'\bstandortunabh[äa]ngig\b|'
+    r'\bhome\s*office\s+deutschlandweit\b|'
+    r'\bdeutschlandweit\s+(im\s+)?home\s*office\b|'
+    r'\bremote\s+in\s+germany\b|'
+    r'\bremote\s+across\s+germany\b|'
+    r'\bremote\s+role\s+based\s+in\s+germany\b|'
+    r'\b(location|workplace|arbeitsort|work\s*model)\s*:\s*(100%\s*)?remote\b|'
+    r'\bremote\s*\(germany\)|'
+    r'\b\(remote,\s*germany\)|'
+    r'\bor\s+remote\b|'
+    r'\bremote\s+or\s+(in\s+the\s+)?office\b|'
+    r'\boffice\s+or\s+remote\b|'
+    r'\boffice\s+optional\b|'
+    r'\bwork\s+from\s+our\s+office\s+or\s+remotely\b|'
+    r'\bhappy\s+for\s+you\s+to\s+join\s+.*as\s+a\s+remote\s+employee\b|'
+    r'\bavailable\s+either\s+in\s+an\s+office\s+or\s+a\s+remote\s+location\b|'
+    r'\bposition\s+can\s+be\s+(100%\s*)?remote\b|'
+    r'\boption\s+to\s+work\s+fully\s+remotely\b|'
+    r'\bfully\s+work\s+from\s+home\b|'
+    r'\bpotential\s+full-home\s+office\b|'
+    r'\bremote-only\s+company\b|'
+    r'\b(fully\s+distributed|distributed\s+company)\b)',
+    re.IGNORECASE,
+)
+
+
+def is_potentially_remote(title: str | None, description: str | None) -> bool:
+    """Return True if job title or description indicates remote work."""
+    t_clean = _RE_TECHNICAL_REMOTE.sub(" ", title or "")
+    d_clean = _RE_TECHNICAL_REMOTE.sub(" ", description or "")
+
+    # Check negative indicators
+    if _RE_NEGATIVE_REMOTE.search(d_clean) or _RE_NEGATIVE_REMOTE.search(t_clean):
+        return False
+
+    if _RE_CONTEXT_EXCLUDE_REMOTE.search(d_clean):
+        if not _RE_TITLE_REMOTE.search(t_clean):
+            return False
+
+    if _RE_TITLE_REMOTE.search(t_clean):
+        return True
+
+    if _RE_DESC_REMOTE.search(d_clean):
+        return True
+
+    return False
 
 
 # Sort keys that are not plain jobs columns, mapped to their SQL expression.
@@ -639,6 +743,16 @@ class DatabaseManager:
         self._migrate_v17(conn)
         self._migrate_v18(conn)
         self._migrate_v19(conn)
+        self._migrate_v20(conn)
+
+    def _migrate_v20(self, conn: sqlite3.Connection) -> None:
+        """Add potentially_remote column to jobs table."""
+        try:
+            conn.execute("ALTER TABLE jobs ADD COLUMN potentially_remote INTEGER DEFAULT 0")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_potentially_remote ON jobs(potentially_remote)")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
 
     def _migrate_v19(self, conn: sqlite3.Connection) -> None:
         """Add header_tagline column to jobs table."""
@@ -2087,6 +2201,7 @@ class DatabaseManager:
         selected_filter: str = "",
         scope: str = "local",
         max_drive_minutes: int | None = None,
+        potentially_remote_filter: str = "",
     ) -> list[tuple[str, int]]:
         """Return (company_name, job_count) sorted by count desc.
 
@@ -2136,6 +2251,11 @@ class DatabaseManager:
             conditions.append("j.workRemoteAllowed = 1")
         elif remote_filter == "-1":
             conditions.append("(j.workRemoteAllowed IS NULL OR j.workRemoteAllowed != 1)")
+
+        if potentially_remote_filter == "1":
+            conditions.append("j.potentially_remote = 1")
+        elif potentially_remote_filter == "-1":
+            conditions.append("(j.potentially_remote IS NULL OR j.potentially_remote = 0)")
 
         if apply_type == "easy":
             conditions.append("(j.applyMethod LIKE '%easyApplyUrl%' OR j.applyMethod LIKE '%OnsiteApply%')")
@@ -2248,6 +2368,7 @@ class DatabaseManager:
         size_filter: str = "",
         language_filter: str = "",
         scope: str = "local",
+        potentially_remote_filter: str = "",
     ) -> tuple[list[SelectedJobRow], int]:
         """Return paginated AI-selected jobs with optional filters.
 
@@ -2283,6 +2404,11 @@ class DatabaseManager:
             conditions.append("j.workRemoteAllowed = 1")
         elif remote_filter == "-1":
             conditions.append("(j.workRemoteAllowed IS NULL OR j.workRemoteAllowed != 1)")
+
+        if potentially_remote_filter == "1":
+            conditions.append("j.potentially_remote = 1")
+        elif potentially_remote_filter == "-1":
+            conditions.append("(j.potentially_remote IS NULL OR j.potentially_remote = 0)")
 
         if apply_type == "easy":
             conditions.append("(j.applyMethod LIKE '%easyApplyUrl%' OR j.applyMethod LIKE '%OnsiteApply%')")
@@ -2380,6 +2506,7 @@ class DatabaseManager:
                     j.detected_language, j.german_stopword_ratio,
                     j.assistant_chat_file,
                     j.search_scope, j.location_key,
+                    j.potentially_remote,
                     dt.minutes AS drive_minutes, dt.source AS drive_source
                 FROM jobs j
                 {cl_join}
@@ -2411,6 +2538,7 @@ class DatabaseManager:
                     j.assistant_chat_file,
                     j.search_scope, j.location_key,
                     j.header_tagline,
+                    j.potentially_remote,
                     dt.minutes AS drive_minutes, dt.source AS drive_source
                 FROM jobs j
                 LEFT JOIN cover_letters cl ON j.job_id = cl.job_id AND cl.generation_status = 1
@@ -2476,6 +2604,7 @@ class DatabaseManager:
         selected_filter: str = "",
         scope: str = "local",
         max_drive_minutes: int | None = None,
+        potentially_remote_filter: str = "",
     ) -> tuple[list[SelectedJobRow], int]:
         """Return paginated scraped jobs (selected or not) with optional filters.
 
@@ -2522,6 +2651,11 @@ class DatabaseManager:
             conditions.append("j.workRemoteAllowed = 1")
         elif remote_filter == "-1":
             conditions.append("(j.workRemoteAllowed IS NULL OR j.workRemoteAllowed != 1)")
+
+        if potentially_remote_filter == "1":
+            conditions.append("j.potentially_remote = 1")
+        elif potentially_remote_filter == "-1":
+            conditions.append("(j.potentially_remote IS NULL OR j.potentially_remote = 0)")
 
         if apply_type == "easy":
             conditions.append("(j.applyMethod LIKE '%easyApplyUrl%' OR j.applyMethod LIKE '%OnsiteApply%')")
@@ -2631,6 +2765,7 @@ class DatabaseManager:
                     j.detected_language, j.german_stopword_ratio,
                     j.assistant_chat_file,
                     j.search_scope, j.location_key,
+                    j.potentially_remote,
                     dt.minutes AS drive_minutes, dt.source AS drive_source
                 FROM jobs j
                 {cl_join}
@@ -3182,6 +3317,28 @@ class DatabaseManager:
                 {limit_clause}
             """)
             return [(r[0], r[1], r[2], r[3]) for r in cur.fetchall()]
+
+    def backfill_potentially_remote(self, batch_size: int = 1000) -> int:
+        """Scan all scraped jobs and populate potentially_remote based on text heuristics."""
+        with self._cursor() as cur:
+            cur.execute("SELECT job_id, title, description FROM jobs WHERE scraped = 1")
+            rows = cur.fetchall()
+
+        updates: list[tuple[int, int]] = []
+        for row in rows:
+            jid = row["job_id"]
+            is_pot = 1 if is_potentially_remote(row["title"], row["description"]) else 0
+            updates.append((is_pot, jid))
+
+        total_updated = 0
+        with self._cursor() as cur:
+            for i in range(0, len(updates), batch_size):
+                chunk = updates[i:i + batch_size]
+                cur.executemany("UPDATE jobs SET potentially_remote = ? WHERE job_id = ?", chunk)
+                total_updated += len(chunk)
+
+        logger.info("Backfilled potentially_remote for {} jobs", total_updated)
+        return total_updated
 
     def close(self) -> None:
         if hasattr(self._local, "conn") and self._local.conn:
