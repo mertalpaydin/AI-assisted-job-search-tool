@@ -43,15 +43,20 @@
     ::-webkit-scrollbar-thumb:hover { background: #475569; }
 
     .sidebar {
+      width: 220px;
+      min-width: 220px;
+      max-width: 220px;
       min-height: 100vh;
       background: #111827;
       border-right: 1px solid #1f2937;
+      flex-shrink: 0;
     }
     .sidebar .nav-link {
       color: #cbd5e1;
       border-radius: 8px;
-      padding: 0.6rem 1rem;
+      padding: 0.5rem 0.75rem;
       font-weight: 500;
+      white-space: nowrap;
       transition: all 0.15s ease-in-out;
     }
     .sidebar .nav-link:hover {
@@ -67,8 +72,13 @@
     .sidebar-brand {
       color: #f8fafc;
       font-weight: 700;
-      font-size: 1.25rem;
+      font-size: 1.2rem;
       letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+    .main-content {
+      flex: 1 1 0;
+      min-width: 0;
     }
     .stat-card {
       border: 1px solid #3b485e;
@@ -183,10 +193,10 @@
   {% block head_extra %}{% endblock %}
 </head>
 <body>
-<div class="container-fluid">
-  <div class="row">
+<div class="container-fluid p-0">
+  <div class="d-flex min-vh-100">
     <!-- Sidebar -->
-    <nav class="col-md-2 sidebar py-3 px-3 d-flex flex-column">
+    <nav class="sidebar py-3 px-3 d-flex flex-column">
       <a class="sidebar-brand d-flex align-items-center mb-4 text-decoration-none" href="/">
         <i class="bi bi-briefcase-fill me-2 text-info fs-4"></i> Job Search
       </a>
@@ -269,7 +279,7 @@
     </nav>
 
     <!-- Main content -->
-    <main class="col-md-10 py-4 px-4">
+    <main class="main-content flex-grow-1 py-4 px-4">
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
           {% for category, message in messages %}
