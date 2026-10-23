@@ -756,3 +756,84 @@ def test_tagline_presets_and_latex_formatting() -> None:
     formatted = format_tagline_to_latex("PROCUREMENT & SOURCING | AI & DATA")
     assert r"\&" in formatted
     assert r"$|$" in formatted
+
+
+def test_get_cover_letter_pdf_path(tmp_path: Path) -> None:
+    from job_search.export.latex_exporter import get_cover_letter_pdf_path
+
+    pdf_path = get_cover_letter_pdf_path(project_root=tmp_path, company_name="Acme Corp")
+    assert pdf_path.name.endswith(".pdf")
+    assert "Acme_Corp" in pdf_path.name
+
+
+def test_tagline_persistence_and_no_recompile_reversion(client, db) -> None:
+    from io import BytesIO
+    from pathlib import Path
+    from pypdf import PdfReader
+    from unittest.mock import patch
+    from job_search.export.latex_exporter import get_cover_letter_pdf_path
+
+    # Insert a sample job with cover letter
+    job_id = 999123
+    db.insert_job(job_id, "kw", "loc")
+    db.update_job_details(job_id, {"title": "Procurement Lead", "company_name": "Global Supplies GmbH"})
+    db.save_screening_result(job_id, ScreeningResult(0.95, "none", True, "Great fit"))
+    db.save_cover_letter(job_id, "Dear Hiring Manager,\n\nI am writing to apply.\n\nSincerely,\nCandidate", model="test", api_key_index=0)
+
+    # Mock pdflatex compiler call to produce dummy valid PDFs with the injected tagline
+    def fake_compile(jid, database, project_root, **kwargs):
+        from pypdf import PdfWriter
+        from job_search.export.latex_exporter import get_cover_letter_pdf_path
+        tagline = kwargs.get("override_tagline") or "DEFAULT TAGLINE"
+        pdf_file = get_cover_letter_pdf_path(project_root, kwargs.get("override_company") or "Global Supplies GmbH")
+        pdf_file.parent.mkdir(parents=True, exist_ok=True)
+
+        # Create a real minimal PDF with metadata containing the tagline
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.add_metadata({"/Tagline": tagline})
+        with pdf_file.open("wb") as f:
+            writer.write(f)
+        return pdf_file
+
+    with patch("job_search.export.latex_exporter.generate_cover_letter_pdf", side_effect=fake_compile):
+        # 1. User generates PDF with custom Tagline A
+        res_post1 = client.post(f"/jobs/{job_id}/cover-letter/pdf", data={"header_tagline": "TAGLINE A"})
+        assert res_post1.status_code == 200
+        assert res_post1.json["success"] is True
+
+        # Check that header_tagline is saved to the database
+        job_row = db.get_selected_job(job_id)
+        assert job_row.header_tagline == "TAGLINE A"
+
+        # 2. User clicks View PDF -> GET request
+        res_get1 = client.get(f"/jobs/{job_id}/cover-letter/pdf")
+        assert res_get1.status_code == 200
+        assert res_get1.headers.get("Cache-Control") == "no-cache, no-store, must-revalidate"
+        reader1 = PdfReader(BytesIO(res_get1.data))
+        assert reader1.metadata.get("/Tagline") == "TAGLINE A"
+
+        # 3. User selects Tagline B and clicks Generate PDF
+        res_post2 = client.post(f"/jobs/{job_id}/cover-letter/pdf", data={"header_tagline": "TAGLINE B"})
+        assert res_post2.status_code == 200
+        assert res_post2.json["success"] is True
+
+        # Check DB updated
+        job_row2 = db.get_selected_job(job_id)
+        assert job_row2.header_tagline == "TAGLINE B"
+
+        # 4. User clicks View PDF again -> GET request must have TAGLINE B, not TAGLINE A or default
+        res_get2 = client.get(f"/jobs/{job_id}/cover-letter/pdf")
+        assert res_get2.status_code == 200
+        reader2 = PdfReader(BytesIO(res_get2.data))
+        assert reader2.metadata.get("/Tagline") == "TAGLINE B"
+
+        # Close streaming responses so Windows releases file lock
+        res_get1.close()
+        res_get2.close()
+
+        # Clean up test file
+        test_pdf = get_cover_letter_pdf_path(".", "Global Supplies GmbH")
+        if test_pdf.exists():
+            test_pdf.unlink(missing_ok=True)
+

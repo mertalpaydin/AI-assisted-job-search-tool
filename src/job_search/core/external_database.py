@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS external_jobs (
 
     detected_language TEXT,
     german_stopword_ratio REAL,
+    header_tagline TEXT,
 
     UNIQUE(source, external_id)
 );
@@ -293,6 +294,7 @@ class ExternalDatabaseManager:
             ("detected_language", "TEXT"),
             ("german_stopword_ratio", "REAL"),
             ("user_notes", "TEXT"),
+            ("header_tagline", "TEXT"),
         ]:
             if col not in existing_cols:
                 try:
@@ -700,7 +702,7 @@ class ExternalDatabaseManager:
         """Update job fields (e.g. title, company_name, cover_letter_text, user_notes). Unknown fields are ignored."""
         allowed_cols = {
             "title", "company_name", "location", "cover_letter_text", "user_notes", "detected_language",
-            "application_status", "archetype", "cv_match_score", "screening_reasoning",
+            "application_status", "archetype", "cv_match_score", "screening_reasoning", "header_tagline",
         }
         valid = {k: v for k, v in fields.items() if k in allowed_cols}
         if not valid:

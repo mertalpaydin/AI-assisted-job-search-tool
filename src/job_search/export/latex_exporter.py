@@ -138,6 +138,41 @@ def format_tagline_to_latex(tagline: str | None) -> str:
     return escape_latex(raw)
 
 
+def get_cover_letter_pdf_path(
+    project_root: str | Path = ".",
+    company_name: str | None = None,
+) -> Path:
+    """Return the resolved output Path where a cover letter PDF for this company is saved."""
+    root = Path(project_root)
+    pdf_dir = "data/export"
+    config_yaml_path = root / "config" / "config.yaml"
+    if config_yaml_path.exists():
+        import yaml
+        try:
+            cfg = yaml.safe_load(config_yaml_path.read_text(encoding="utf-8")) or {}
+            pdf_dir = cfg.get("export", {}).get("pdf_dir", pdf_dir)
+        except Exception as e:
+            logger.warning("Could not read export.pdf_dir from config.yaml: {}", e)
+
+    candidate_name = "Applicant Name"
+    cv_yaml_path = root / "config" / "cv.yaml"
+    if cv_yaml_path.exists():
+        import yaml
+        try:
+            cv_data = yaml.safe_load(cv_yaml_path.read_text(encoding="utf-8")) or {}
+            info = cv_data.get("cv", {}).get("personal_info", {})
+            candidate_name = info.get("name", candidate_name)
+        except Exception as e:
+            logger.warning("Could not parse cv.yaml for PDF filename: {}", e)
+
+    safe_company = re.sub(r"[^\w\-]", "_", company_name or "Company")
+    clean_name = re.sub(r"[^\w\-]", "_", candidate_name)
+    target_dir = Path(pdf_dir)
+    if not target_dir.is_absolute():
+        target_dir = root / target_dir
+    return (target_dir / f"{clean_name}_CoverLetter_{safe_company}.pdf").resolve()
+
+
 def generate_cover_letter_pdf(
     job_id: int,
     db: DatabaseManager | None = None,
@@ -167,6 +202,8 @@ def generate_cover_letter_pdf(
     raw_cl_text = (override_cl_text.strip() if override_cl_text is not None and override_cl_text.strip() else (job.cover_letter_text if job else ""))
     
     raw_tagline = (override_tagline.strip() if override_tagline is not None and override_tagline.strip() else None)
+    if not raw_tagline and job:
+        raw_tagline = getattr(job, "header_tagline", None)
     if not raw_tagline:
         raw_tagline = default_tagline_for_archetype(getattr(job, "archetype", None) if job else None)
     formatted_tagline = format_tagline_to_latex(raw_tagline)
@@ -374,19 +411,7 @@ def generate_cover_letter_pdf(
         if output_pdf_path:
             target_path = Path(output_pdf_path)
         else:
-            pdf_dir = "data/export"
-            config_yaml_path = root / "config" / "config.yaml"
-            if config_yaml_path.exists():
-                import yaml
-                try:
-                    cfg = yaml.safe_load(config_yaml_path.read_text(encoding="utf-8")) or {}
-                    pdf_dir = cfg.get("export", {}).get("pdf_dir", pdf_dir)
-                except Exception as e:
-                    logger.warning("Could not read export.pdf_dir from config.yaml: {}", e)
-            
-            safe_company = re.sub(r"[^\w\-]", "_", raw_company)
-            clean_name = re.sub(r"[^\w\-]", "_", candidate_name)
-            target_path = Path(pdf_dir) / f"{clean_name}_CoverLetter_{safe_company}.pdf"
+            target_path = get_cover_letter_pdf_path(root, raw_company)
 
         target_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(final_pdf_path, target_path)

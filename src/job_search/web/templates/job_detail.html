@@ -575,7 +575,7 @@
             </div>
             <div class="input-group input-group-sm">
               <input type="text" id="pdfHeaderTagline" name="header_tagline" class="form-control text-light bg-dark border-secondary"
-                     value="{{ default_tagline or 'STRATEGIC PROCUREMENT & SUPPLY CHAIN | DATA & ANALYTICS' }}"
+                     value="{{ job.header_tagline or default_tagline or 'STRATEGIC PROCUREMENT & SUPPLY CHAIN | DATA & ANALYTICS' }}"
                      placeholder="e.g. STRATEGIC PROCUREMENT & SUPPLY CHAIN | DATA & ANALYTICS">
               <select id="pdfHeaderPresetSelect" class="form-select text-light bg-dark border-secondary" style="max-width: 250px;"
                       onchange="if(this.value) { document.getElementById('pdfHeaderTagline').value = this.value; }">
@@ -1383,11 +1383,12 @@ function generatePdfLive(event) {
     btn.disabled = false;
     btn.innerHTML = originalHtml;
     if (data.success) {
+      const cacheBuster = Date.now();
       alertDiv.innerHTML = `
         <div class="alert alert-success alert-dismissible fade show border-success" role="alert">
           <i class="bi bi-check-circle-fill me-2"></i>
           <strong>PDF generated successfully!</strong> Saved at <code>${data.relative_path}</code>
-          <a href="/jobs/{{ job.job_id }}/cover-letter/pdf" target="_blank" class="btn btn-sm btn-success ms-3"><i class="bi bi-eye me-1"></i>View PDF</a>
+          <a href="/jobs/{{ job.job_id }}/cover-letter/pdf?t=${cacheBuster}" target="_blank" class="btn btn-sm btn-success ms-3"><i class="bi bi-eye me-1"></i>View PDF</a>
           <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
       `;

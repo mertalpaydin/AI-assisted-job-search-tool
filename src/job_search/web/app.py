@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from flask import (
-    Flask, Response, abort, flash, jsonify, redirect, render_template, request,
+    Flask, Response, abort, flash, jsonify, make_response, redirect, render_template, request,
     send_file, url_for,
 )
 
@@ -31,6 +31,7 @@ from job_search.core.database import (
 from job_search.export.latex_exporter import (
     TAGLINE_PRESETS,
     default_tagline_for_archetype,
+    get_cover_letter_pdf_path,
 )
 from job_search.scraping.external.orchestrator import DEFAULT_PROVIDERS
 from job_search.skills.experimentation import ABTestEngine, HypothesisTestResult
@@ -762,10 +763,27 @@ def update_notes(job_id: int):
 @app.route("/jobs/<int:job_id>/cover-letter/update", methods=["POST"])
 def update_cover_letter(job_id: int):
     db = get_db()
-    cl_text = request.form.get("cover_letter_text", "").strip()
     if db.get_selected_job(job_id) is None:
         abort(404)
-    db.save_cover_letter(job_id, cl_text, model="manual-edit", api_key_index=0)
+    cl_text = request.form.get("cover_letter_text", "").strip()
+    tagline = request.form.get("header_tagline", "").strip()
+    job_title = (request.form.get("job_title") or request.form.get("pdf_job_title") or "").strip()
+    company_name = (request.form.get("company_name") or request.form.get("pdf_company_name") or "").strip()
+
+    if cl_text:
+        db.save_cover_letter(job_id, cl_text, model="manual-edit", api_key_index=0)
+
+    updates = {}
+    if job_title:
+        updates["title"] = job_title
+    if company_name:
+        updates["company_name"] = company_name
+    if tagline:
+        updates["header_tagline"] = tagline
+    if updates:
+        db.update_job_details(job_id, updates)
+
+    flash("Cover letter and details saved successfully.", "success")
     return redirect(url_for("job_detail", job_id=job_id))
 
 
@@ -1094,6 +1112,8 @@ def download_cover_letter_pdf(job_id: int):
     if job is None and request.method == "GET":
         abort(404)
     
+    project_root = Path(app.root_path).parents[2]
+
     # Read live unsaved inputs from form / json / args with robust key fallbacks
     override_title = (
         request.form.get("job_title")
@@ -1116,6 +1136,12 @@ def download_cover_letter_pdf(job_id: int):
         or request.args.get("header_tagline")
     )
 
+    is_live_generation = (
+        request.method == "POST"
+        or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or request.is_json
+    )
+
     # Workaround / Auto-save live draft to DB so edits are preserved persistently
     if override_cl_text and override_cl_text.strip():
         try:
@@ -1124,36 +1150,54 @@ def download_cover_letter_pdf(job_id: int):
             from loguru import logger
             logger.warning("Could not auto-save cover letter live draft: {}", e)
 
-    if (override_title and override_title.strip()) or (override_company and override_company.strip()):
-        updates = {}
-        if override_title and override_title.strip():
-            updates["title"] = override_title.strip()
-        if override_company and override_company.strip():
-            updates["company_name"] = override_company.strip()
+    updates = {}
+    if override_title and override_title.strip():
+        updates["title"] = override_title.strip()
+    if override_company and override_company.strip():
+        updates["company_name"] = override_company.strip()
+    if override_tagline and override_tagline.strip():
+        updates["header_tagline"] = override_tagline.strip()
+    if updates:
         try:
             db.update_job_details(job_id, updates)
         except Exception as e:
             from loguru import logger
-            logger.warning("Could not auto-save job title/company live draft: {}", e)
+            logger.warning("Could not auto-save job details live draft: {}", e)
 
     try:
         from job_search.export.latex_exporter import generate_cover_letter_pdf
-        # Project root directory containing config/ and data/
-        project_root = Path(app.root_path).parents[2]
-        pdf_path = generate_cover_letter_pdf(
-            job_id,
-            db,
-            project_root,
-            override_title=override_title,
-            override_company=override_company,
-            override_cl_text=override_cl_text,
-            override_tagline=override_tagline,
+
+        effective_company = (
+            override_company.strip()
+            if override_company and override_company.strip()
+            else (job.company_name if job else "Company")
         )
+        expected_path = get_cover_letter_pdf_path(project_root, effective_company)
+
+        # On GET requests (e.g. clicking 'View PDF' in new tab), if PDF already exists
+        # and no re-generation requested, serve existing PDF directly without re-compiling with defaults!
+        if not is_live_generation and expected_path.exists() and not request.args.get("regenerate"):
+            pdf_path = expected_path
+        else:
+            effective_tagline = (
+                override_tagline
+                or getattr(job, "header_tagline", None)
+                or default_tagline_for_archetype(getattr(job, "archetype", None) if job else None)
+            )
+            pdf_path = generate_cover_letter_pdf(
+                job_id,
+                db,
+                project_root,
+                override_title=override_title,
+                override_company=override_company,
+                override_cl_text=override_cl_text,
+                override_tagline=effective_tagline,
+            )
         
         rel_path = str(pdf_path.resolve())
 
         # Return JSON confirmation for POST/AJAX requests instead of forcing file download
-        if request.method == "POST" or request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.is_json:
+        if is_live_generation:
             return jsonify({
                 "success": True,
                 "pdf_path": str(pdf_path.resolve()),
@@ -1162,7 +1206,11 @@ def download_cover_letter_pdf(job_id: int):
                 "message": f"PDF generated successfully at {rel_path}",
             })
 
-        return send_file(pdf_path, as_attachment=False)
+        response = make_response(send_file(pdf_path, as_attachment=False))
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+        return response
     except Exception as exc:
         from loguru import logger
         logger.error("Failed to generate PDF cover letter for job {}: {}", job_id, exc)
@@ -2236,6 +2284,7 @@ def save_external_cl_route(job_id: int):
         abort(404)
 
     cl_text = request.form.get("cover_letter_text", "").strip()
+    tagline = request.form.get("header_tagline", "").strip()
     job_title = (request.form.get("job_title") or request.form.get("pdf_job_title") or "").strip()
     company_name = (request.form.get("company_name") or request.form.get("pdf_company_name") or "").strip()
 
@@ -2246,6 +2295,8 @@ def save_external_cl_route(job_id: int):
         updates["title"] = job_title
     if company_name:
         updates["company_name"] = company_name
+    if tagline:
+        updates["header_tagline"] = tagline
 
     if updates:
         ext_db.update_job_details(job_id, updates)
@@ -2261,6 +2312,8 @@ def export_external_job_pdf(job_id: int):
     job = ext_db.get_job(job_id)
     if not job:
         abort(404)
+
+    project_root = Path(app.root_path).parents[2]
 
     override_title = (
         request.form.get("job_title")
@@ -2278,6 +2331,16 @@ def export_external_job_pdf(job_id: int):
         request.form.get("cover_letter_text")
         or request.args.get("cover_letter_text")
     )
+    override_tagline = (
+        request.form.get("header_tagline")
+        or request.args.get("header_tagline")
+    )
+
+    is_live_generation = (
+        request.method == "POST"
+        or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or request.is_json
+    )
 
     # Auto-save edits to external DB so edits are preserved persistently
     updates = {}
@@ -2287,6 +2350,8 @@ def export_external_job_pdf(job_id: int):
         updates["title"] = override_title.strip()
     if override_company and override_company.strip():
         updates["company_name"] = override_company.strip()
+    if override_tagline and override_tagline.strip():
+        updates["header_tagline"] = override_tagline.strip()
 
     if updates:
         try:
@@ -2298,30 +2363,41 @@ def export_external_job_pdf(job_id: int):
     effective_title = (override_title.strip() if override_title and override_title.strip() else job.get("title", ""))
     effective_company = (override_company.strip() if override_company and override_company.strip() else job.get("company_name", ""))
     cl_text = (override_cl_text.strip() if override_cl_text and override_cl_text.strip() else (job.get("cover_letter_text") or "").strip())
-    override_tagline = (request.form.get("header_tagline") or request.args.get("header_tagline"))
 
     if not cl_text:
-        if request.method == "POST" or request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.is_json:
+        if is_live_generation:
             return jsonify({"error": "No cover letter text found to export. Generate or write one first."}), 400
         flash("No cover letter text found to export. Generate or write one first.", "warning")
         return redirect(url_for("external_job_detail", job_id=job_id))
 
     try:
         from job_search.export.latex_exporter import generate_cover_letter_pdf
-        project_root = Path(app.root_path).parents[2]
-        pdf_path = generate_cover_letter_pdf(
-            job_id=0,
-            db=get_db(),
-            project_root=project_root,
-            override_title=effective_title,
-            override_company=effective_company,
-            override_cl_text=cl_text,
-            override_tagline=override_tagline,
-        )
+
+        expected_path = get_cover_letter_pdf_path(project_root, effective_company)
+
+        # On GET requests (e.g. clicking 'View PDF' in new tab), if PDF already exists
+        # and no re-generation requested, serve existing PDF directly without re-compiling with defaults!
+        if not is_live_generation and expected_path.exists() and not request.args.get("regenerate"):
+            pdf_path = expected_path
+        else:
+            effective_tagline = (
+                override_tagline
+                or job.get("header_tagline")
+                or default_tagline_for_archetype(job.get("archetype"))
+            )
+            pdf_path = generate_cover_letter_pdf(
+                job_id=0,
+                db=get_db(),
+                project_root=project_root,
+                override_title=effective_title,
+                override_company=effective_company,
+                override_cl_text=cl_text,
+                override_tagline=effective_tagline,
+            )
         rel_path = str(pdf_path.resolve())
 
         # Return JSON confirmation for POST/AJAX requests instead of forcing file download
-        if request.method == "POST" or request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.is_json:
+        if is_live_generation:
             return jsonify({
                 "success": True,
                 "pdf_path": str(pdf_path.resolve()),
@@ -2330,11 +2406,15 @@ def export_external_job_pdf(job_id: int):
                 "message": f"PDF generated successfully at {rel_path}",
             })
 
-        return send_file(pdf_path, as_attachment=False)
+        response = make_response(send_file(pdf_path, as_attachment=False))
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+        return response
     except Exception as e:
         from loguru import logger
         logger.error("Failed to export PDF for external job #{}: {}", job_id, e)
-        if request.method == "POST" or request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.is_json:
+        if is_live_generation:
             return jsonify({"error": str(e)}), 500
         flash(f"Error generating PDF: {e}", "danger")
         return redirect(url_for("external_job_detail", job_id=job_id))

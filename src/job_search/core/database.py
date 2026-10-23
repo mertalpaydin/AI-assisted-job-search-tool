@@ -86,7 +86,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     detected_language TEXT,
     german_stopword_ratio REAL,
     assistant_chat_file TEXT,
-    user_notes TEXT
+    user_notes TEXT,
+    header_tagline TEXT
 );
 
 CREATE TABLE IF NOT EXISTS screening_results (
@@ -287,6 +288,7 @@ class SelectedJobRow:
     location_key: str | None = None
     drive_minutes: int | None = None
     drive_source: str | None = None
+    header_tagline: str | None = None
 
     @property
     def is_easy_apply(self) -> bool:
@@ -359,7 +361,7 @@ _JOBS_COLUMNS: frozenset[str] = frozenset({
     "application_status", "applied_at",
     "recruiter_message", "recruiter_message_kind", "recruiter_message_at",
     "detected_language", "german_stopword_ratio",
-    "location_key",
+    "location_key", "header_tagline",
 })
 
 # Company size, as a single upper bound the buckets can be cut against.
@@ -636,6 +638,15 @@ class DatabaseManager:
         self._migrate_v16(conn)
         self._migrate_v17(conn)
         self._migrate_v18(conn)
+        self._migrate_v19(conn)
+
+    def _migrate_v19(self, conn: sqlite3.Connection) -> None:
+        """Add header_tagline column to jobs table."""
+        try:
+            conn.execute("ALTER TABLE jobs ADD COLUMN header_tagline TEXT")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
 
     def _migrate_v18(self, conn: sqlite3.Connection) -> None:
         """Move fully remote wide-search jobs to the local scope.
@@ -2399,6 +2410,7 @@ class DatabaseManager:
                     j.detected_language, j.german_stopword_ratio,
                     j.assistant_chat_file,
                     j.search_scope, j.location_key,
+                    j.header_tagline,
                     dt.minutes AS drive_minutes, dt.source AS drive_source
                 FROM jobs j
                 LEFT JOIN cover_letters cl ON j.job_id = cl.job_id AND cl.generation_status = 1
