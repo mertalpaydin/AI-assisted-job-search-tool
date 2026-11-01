@@ -598,7 +598,7 @@ def is_potentially_remote(title: str | None, description: str | None) -> bool:
 
 # Sort keys that are not plain jobs columns, mapped to their SQL expression.
 _SORT_EXPRESSIONS: dict[str, str] = {
-    "drive_minutes": "dt.minutes",
+    "drive_minutes": "COALESCE(dt.minutes, 0)",
 }
 
 
@@ -2375,9 +2375,12 @@ class DatabaseManager:
         Returns (rows, total_count).  description is omitted from list rows
         (fetched only in get_selected_job) to keep the response small.
         """
-        sort_col = sort_by if sort_by in _SORTABLE_FIELDS else "cv_match_score"
+        if sort_by in _SORT_EXPRESSIONS:
+            sort_expr = _SORT_EXPRESSIONS[sort_by]
+        else:
+            sort_col = sort_by if sort_by in _SORTABLE_FIELDS else "cv_match_score"
+            sort_expr = f"j.{sort_col}"
         sort_order = "ASC" if sort_dir.upper() == "ASC" else "DESC"
-        sort_expr = f"j.{sort_col}"
 
         conditions: list[str] = ["j.is_selected = 1", "j.search_scope = ?"]
         params: list = [scope]
@@ -2615,9 +2618,6 @@ class DatabaseManager:
         else:
             sort_expr = f"j.{sort_by if sort_by in _SORTABLE_FIELDS else 'listedAt'}"
         sort_order = "ASC" if sort_dir.upper() == "ASC" else "DESC"
-        # Unknown drive times sort last whichever way the column is ordered.
-        if sort_expr == "dt.minutes":
-            sort_expr = "dt.minutes IS NULL, dt.minutes"
 
         conditions: list[str] = ["j.scraped = 1"]
         params: list = []

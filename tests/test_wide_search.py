@@ -166,13 +166,24 @@ class TestDatabaseScope:
         db.upsert_drive_time("mainz|rhineland-palatinate", "Mainz", 50)
 
         rows, _ = db.get_all_jobs(scope="wide", sort_by="drive_minutes", sort_dir="asc")
-        assert [(r.job_id, r.drive_minutes) for r in rows] == [(31, 50), (30, 175), (32, None)]
+        assert [(r.job_id, r.drive_minutes) for r in rows] == [(32, None), (31, 50), (30, 175)]
         rows, _ = db.get_all_jobs(scope="wide", sort_by="drive_minutes", sort_dir="desc")
-        assert [r.job_id for r in rows] == [30, 31, 32]  # unknown stays last
+        assert [r.job_id for r in rows] == [30, 31, 32]  # unknown (treated as 0) is last in desc
 
         rows, total = db.get_all_jobs(scope="wide", max_drive_minutes=120)
         assert total == 1 and rows[0].job_id == 31
         assert db.get_selected_job(30).drive_minutes == 175
+
+    def test_drive_time_sort_treats_missing_as_zero(self, db: DatabaseManager) -> None:
+        _scraped(db, 501, "wide", location="Hesse, Germany")
+        _scraped(db, 502, "wide", location="Wesel, North Rhine-Westphalia, Germany")
+        db.upsert_drive_time("wesel|north rhine-westphalia", "Wesel", 175)
+
+        rows_asc, _ = db.get_all_jobs(scope="wide", sort_by="drive_minutes", sort_dir="asc")
+        assert [r.job_id for r in rows_asc if r.job_id in (501, 502)] == [501, 502]
+
+        rows_desc, _ = db.get_all_jobs(scope="wide", sort_by="drive_minutes", sort_dir="desc")
+        assert [r.job_id for r in rows_desc if r.job_id in (501, 502)] == [502, 501]
 
     def test_missing_drive_times_include_failed(self, db: DatabaseManager) -> None:
         _scraped(db, 40, "wide", location="Wesel, Germany")
@@ -331,7 +342,9 @@ class TestWideWeb:
         assert "Wide Role" in html and "Local Role" not in html
         assert "2h55" in html
         html = client.get("/jobs/all").get_data(as_text=True)
-        assert "Local Role" in html and "Wide Role" not in html
+        assert "Local Role" in html and "Wide Role" in html
+        html_local = client.get("/jobs/all?area=local").get_data(as_text=True)
+        assert "Local Role" in html_local and "Wide Role" not in html_local
 
     def test_wide_page_max_drive_filter(self, db, client) -> None:
         _scraped(db, 72, "wide", title="Far Role")
@@ -473,15 +486,18 @@ class TestSearchAreaFilter:
         _scraped(db, 100, "local", title="Local Role")
         _scraped(db, 101, "wide", title="Wide Role")
         html = client.get("/jobs/all").get_data(as_text=True)
-        assert "Local Role" in html and "Wide Role" not in html
-        assert "Search area: Frankfurt" in html
+        assert "Local Role" in html and "Wide Role" in html
+        assert "Search area: Both" in html
+        assert "Germany (wide)</span>" in html          # row badge on wide jobs
         html = client.get("/jobs/all?area=wide").get_data(as_text=True)
         assert "Wide Role" in html and "Local Role" not in html
+        html = client.get("/jobs/all?area=local").get_data(as_text=True)
+        assert "Local Role" in html and "Wide Role" not in html
         html = client.get("/jobs/all?area=all").get_data(as_text=True)
         assert "Wide Role" in html and "Local Role" in html
         assert "Germany (wide)</span>" in html          # row badge on wide jobs
-        assert "area=all" in html                        # filters keep the area
         assert "Local Role" in client.get("/jobs/all?area=bogus").get_data(as_text=True)
+        assert "Wide Role" in client.get("/jobs/all?area=bogus").get_data(as_text=True)
 
     def test_company_counts_cover_both_areas(self, db) -> None:
         _scraped(db, 102, "local")
@@ -500,6 +516,12 @@ class TestSearchAreaFilter:
         assert "/jobs/unscreened?page=" in html and "area=wide" in html
         html = client.get("/jobs/unscreened?area=all&md=2").get_data(as_text=True)
         assert "Wide Unscreened" not in html             # 2h55 is over the 2h limit
+
+    def test_wide_job_with_cl_ready_appears_in_all_jobs(self, db, client) -> None:
+        _scraped(db, 201, "wide", title="Wide Lead", location="Hesse, Germany")
+        db.save_cover_letter(201, "Cover letter content", "model", 0)
+        html = client.get("/jobs/all?page=1&sort=created_at&dir=desc&status=pending&cl_ready=1").get_data(as_text=True)
+        assert "Wide Lead" in html
 
 
 class TestStopAfterEmptyPages:

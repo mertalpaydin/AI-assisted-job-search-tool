@@ -407,8 +407,8 @@ _SEARCH_AREAS = ("local", "wide", "all")
 
 @app.route("/jobs/all")
 def jobs_all():
-    area = request.args.get("area", "local").strip()
-    return _all_jobs_view(scope=area if area in _SEARCH_AREAS else "local")
+    area = request.args.get("area", "all").strip()
+    return _all_jobs_view(scope=area if area in _SEARCH_AREAS else "all")
 
 
 @app.route("/wide")

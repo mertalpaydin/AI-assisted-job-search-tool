@@ -33,7 +33,7 @@
   {%- if lg %}&lang={{ lg }}{% endif %}
   {%- if sel %}&sel={{ sel }}{% endif %}
   {%- if md %}&md={{ md }}{% endif %}
-  {%- if ar2 and ar2 != 'local' %}&area={{ ar2 }}{% endif %}
+  {%- if ar2 and (ar2 != 'all' if show_all and not is_unscreened else ar2 != 'local') %}&area={{ ar2 }}{% endif %}
   {%- for e in ex %}&exc={{ e | urlencode }}{% endfor %}
   {%- for i in inc %}&inc={{ i | urlencode }}{% endfor %}
 {%- endmacro %}
@@ -57,7 +57,7 @@
     {{ page_title if page_title else ("All Scraped Jobs" if show_all else "Selected Jobs") }}
     <span class="badge bg-secondary ms-2">{{ total }}</span>
   </h4>
-  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or (search_area and search_area != 'local') %}
+  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or (search_area and (search_area != 'all' if not is_unscreened else search_area != 'local')) %}
   <a href="{{ current_base }}" class="btn btn-sm btn-outline-secondary">
     <i class="bi bi-x me-1"></i>Clear all filters
   </a>
@@ -104,8 +104,9 @@
 
   {# Search area: which search found the job (All Jobs only) #}
   {% if search_area %}
+  {% set default_area = 'local' if is_unscreened else 'all' %}
   <div class="dropdown">
-    <button class="btn btn-sm {% if search_area != 'local' %}btn-success{% else %}btn-outline-secondary{% endif %} dropdown-toggle"
+    <button class="btn btn-sm {% if search_area != default_area %}btn-success{% else %}btn-outline-secondary{% endif %} dropdown-toggle"
             type="button" data-bs-toggle="dropdown" aria-expanded="false">
       <i class="bi bi-geo me-1"></i>Search area: {{ search_area_names[search_area] }}
     </button>
