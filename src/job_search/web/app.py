@@ -235,7 +235,28 @@ def _snapshot_after_write(response):
         _snapshotter.mark_dirty()
     if request.method == "POST" and response.status_code < 400:
         _invalidate_pipeline_stats_cache()
+        _invalidate_company_counts_cache()
     return response
+
+
+_company_counts_cache: dict[tuple, tuple[float, list[tuple[str, int]]]] = {}
+_COMPANY_COUNTS_CACHE_TTL = 30.0  # seconds
+
+
+def _get_cached_company_counts(db, **kwargs) -> list[tuple[str, int]]:
+    now = time.monotonic()
+    key = tuple(sorted((k, tuple(v) if isinstance(v, (list, set)) else v) for k, v in kwargs.items()))
+    if key in _company_counts_cache:
+        cached_time, cached_val = _company_counts_cache[key]
+        if now - cached_time < _COMPANY_COUNTS_CACHE_TTL:
+            return cached_val
+    val = db.get_company_counts(**kwargs)
+    _company_counts_cache[key] = (now, val)
+    return val
+
+
+def _invalidate_company_counts_cache():
+    _company_counts_cache.clear()
 
 
 _pipeline_stats_cache: dict[tuple, tuple[float, dict]] = {}
@@ -335,7 +356,8 @@ def jobs():
     all_excluded = list(dict.fromkeys(exclude_companies))
     all_included = list(dict.fromkeys(include_companies))
 
-    company_counts = db.get_company_counts(
+    company_counts = _get_cached_company_counts(
+        db,
         selected_only=True,
         status=status_filter, remote_filter=remote_filter,
         potentially_remote_filter=potentially_remote_filter,
@@ -431,6 +453,8 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
     except ValueError:
         max_drive_val = None
     status_filter  = request.args.get("status", "")
+    inc_exp        = request.args.get("inc_exp", "").strip()
+    include_expired = True if status_filter else (inc_exp == "1")
     sort_by        = request.args.get("sort", "created_at")
     sort_dir       = request.args.get("dir", "desc")
     search         = request.args.get("search", "").strip()
@@ -461,7 +485,8 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
     all_excluded = list(dict.fromkeys(exclude_companies))
     all_included = list(dict.fromkeys(include_companies))
 
-    company_counts = db.get_company_counts(
+    company_counts = _get_cached_company_counts(
+        db,
         selected_only=False,
         status=status_filter, remote_filter=remote_filter,
         potentially_remote_filter=potentially_remote_filter,
@@ -481,6 +506,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
         limit=200,
         scope=scope,
         max_drive_minutes=max_drive_val,
+        include_expired=include_expired,
     )
     job_list, total = db.get_all_jobs(
         sort_by=sort_by, sort_dir=sort_dir,
@@ -504,6 +530,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
         selected_filter=selected_filter,
         scope=scope,
         max_drive_minutes=max_drive_val,
+        include_expired=include_expired,
     )
     total_pages = max(1, (total + _PAGE_SIZE - 1) // _PAGE_SIZE)
     distinct_keywords = db.get_distinct_keywords()
@@ -582,7 +609,8 @@ def jobs_unscreened():
     all_excluded = list(dict.fromkeys(exclude_companies))
     all_included = list(dict.fromkeys(include_companies))
 
-    company_counts = db.get_company_counts(
+    company_counts = _get_cached_company_counts(
+        db,
         selected_only=False,
         status=status_filter, remote_filter=remote_filter,
         potentially_remote_filter=potentially_remote_filter,

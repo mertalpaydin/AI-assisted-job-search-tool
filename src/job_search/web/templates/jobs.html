@@ -13,9 +13,11 @@
                   kw=keyword_filter, ger=german_filter, mm=min_match, at=apply_type,
                   ar=archetype_filter, pf=prefilter_filter, sz=size_filter,
                   sc=screened_filter, lg=language_filter, sel=selected_filter,
-                  md=max_drive, ar2=search_area, pr=potentially_remote_filter) -%}
+                  md=max_drive, ar2=search_area, pr=potentially_remote_filter,
+                  ie=include_expired) -%}
   {{ base_url if base_url else ("/jobs/all" if show_all else "/jobs") }}?page={{ p }}&sort={{ s }}&dir={{ d }}
   {%- if st %}&status={{ st }}{% endif %}
+  {%- if ie %}&inc_exp={{ ie }}{% endif %}
   {%- if sq %}&search={{ sq | urlencode }}{% endif %}
   {%- if rm %}&remote={{ rm }}{% endif %}
   {%- if pr %}&pr={{ pr }}{% endif %}
@@ -57,7 +59,7 @@
     {{ page_title if page_title else ("All Scraped Jobs" if show_all else "Selected Jobs") }}
     <span class="badge bg-secondary ms-2">{{ total }}</span>
   </h4>
-  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or (search_area and (search_area != 'all' if not is_unscreened else search_area != 'local')) %}
+  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or (search_area and (search_area != 'all' if not is_unscreened else search_area != 'local')) or include_expired %}
   <a href="{{ current_base }}" class="btn btn-sm btn-outline-secondary">
     <i class="bi bi-x me-1"></i>Clear all filters
   </a>
@@ -101,6 +103,15 @@
      title="Filter for jobs whose title or description indicates remote work">
     <i class="bi bi-house-door me-1"></i>Potentially remote
   </a>
+
+  {# Expired listings toggle (All Jobs / Wide views when not filtered by a specific status) #}
+  {% if show_all and not status_filter %}
+  <a href="{{ page_url(p=1, ie='' if include_expired else '1') }}"
+     class="btn btn-sm {{ 'btn-warning' if include_expired else 'btn-outline-secondary' }}"
+     title="Show or hide expired jobs">
+    <i class="bi bi-clock-history me-1"></i>{{ 'Expired included' if include_expired else 'Include expired' }}
+  </a>
+  {% endif %}
 
   {# Search area: which search found the job (All Jobs only) #}
   {% if search_area %}
