@@ -1560,6 +1560,7 @@ class DatabaseManager:
             cur.execute("DELETE FROM screening_results WHERE job_id = ?", (job_id,))
             cur.execute("DELETE FROM processing_state WHERE job_id = ?", (job_id,))
             cur.execute("DELETE FROM job_descriptions WHERE job_id = ?", (job_id,))
+            cur.execute("DELETE FROM job_skills WHERE job_id = ?", (job_id,))
             cur.execute("DELETE FROM jobs WHERE job_id = ?", (job_id,))
 
     def get_jobs_pending_details(self) -> list[int]:
