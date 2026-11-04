@@ -171,7 +171,8 @@ class TestDatabaseScope:
         assert [r.job_id for r in rows] == [30, 31, 32]  # unknown (treated as 0) is last in desc
 
         rows, total = db.get_all_jobs(scope="wide", max_drive_minutes=120)
-        assert total == 1 and rows[0].job_id == 31
+        # Job 31 (50 min <= 120 min) and Job 32 (missing drive time, treated as 0) are included; Job 30 (175 min) is excluded
+        assert total == 2 and {r.job_id for r in rows} == {31, 32}
         assert db.get_selected_job(30).drive_minutes == 175
 
     def test_drive_time_sort_treats_missing_as_zero(self, db: DatabaseManager) -> None:
@@ -184,6 +185,12 @@ class TestDatabaseScope:
 
         rows_desc, _ = db.get_all_jobs(scope="wide", sort_by="drive_minutes", sort_dir="desc")
         assert [r.job_id for r in rows_desc if r.job_id in (501, 502)] == [502, 501]
+
+        # Verify missing drive time job remains included when drive time filter is active
+        filtered_rows, total_f = db.get_all_jobs(scope="wide", max_drive_minutes=120)
+        filtered_ids = [r.job_id for r in filtered_rows]
+        assert 501 in filtered_ids
+        assert 502 not in filtered_ids
 
     def test_missing_drive_times_include_failed(self, db: DatabaseManager) -> None:
         _scraped(db, 40, "wide", location="Wesel, Germany")

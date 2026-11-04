@@ -2286,7 +2286,7 @@ class DatabaseManager:
             params.append(scope)
 
         if max_drive_minutes is not None:
-            conditions.append("dt.minutes IS NOT NULL AND dt.minutes <= ?")
+            conditions.append("(dt.minutes IS NULL OR dt.minutes <= ?)")
             params.append(max_drive_minutes)
 
         if min_match is not None:
@@ -2698,7 +2698,7 @@ class DatabaseManager:
             params.append(scope)
 
         if max_drive_minutes is not None:
-            conditions.append("dt.minutes IS NOT NULL AND dt.minutes <= ?")
+            conditions.append("(dt.minutes IS NULL OR dt.minutes <= ?)")
             params.append(max_drive_minutes)
 
         if min_match is not None:
