@@ -40,7 +40,7 @@ $prefix = "JobSearch"
 # there first does the work and the others exit immediately.
 $tasks = @(
     @{ Name = "$prefix-Daily";              Mode = "daily";    Trigger = "Daily 07:00" },
-    @{ Name = "$prefix-WakeResume";         Mode = "daily";    Trigger = "AtResume" },
+    @{ Name = "$prefix-WakeResume";         Mode = "daily";    Trigger = "AtResume 3" },
     @{ Name = "$prefix-Catchup";            Mode = "daily";    Trigger = "AtLogOn" },
     @{ Name = "$prefix-Collect";            Mode = "collect";   Trigger = "Daily 08:00, 20:00" },
     @{ Name = "$prefix-External";           Mode = "external";  Trigger = "Weekly Sunday 08:00" },
@@ -93,10 +93,10 @@ function New-Trigger($spec) {
             return $t
         }
         "AtResume" {
-            # Delay in minutes (default 2), allowing network (Wi-Fi) to reconnect.
+            # Delay in minutes (default 3), allowing network (Wi-Fi) to reconnect.
             # Event ID 1: Microsoft-Windows-Power-Troubleshooter (returned from low power state / hibernation)
             # Event ID 107/507: Microsoft-Windows-Kernel-Power (resumed from sleep / exiting Modern Standby)
-            $delayMinutes = if ($parts.Length -gt 1) { [int]$parts[1] } else { 2 }
+            $delayMinutes = if ($parts.Length -gt 1) { [int]$parts[1] } else { 3 }
             $class = Get-CimClass -Namespace "Root/Microsoft/Windows/TaskScheduler" -ClassName MSFT_TaskEventTrigger
             $query = "<QueryList><Query Id='0' Path='System'><Select Path='System'>*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]</Select><Select Path='System'>*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=107 or EventID=507)]]</Select></Query></QueryList>"
             return New-CimInstance -CimClass $class -ClientOnly -Property @{

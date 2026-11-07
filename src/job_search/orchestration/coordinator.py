@@ -110,6 +110,7 @@ class JobSearchCoordinator:
         self.clean_order = clean_order or config.cleaner.order
         # Set when LinkedIn stages were skipped because no valid session exists.
         self.linkedin_session_invalid = False
+        self.aborted_no_stages = False
         # True once this run has committed to batch screening. Screening
         # workers are never spawned in that case, so the monitor loop is the
         # only thing that moves screening work forward.
@@ -411,8 +412,10 @@ class JobSearchCoordinator:
                 if not remaining:
                     logger.error(
                         "No valid LinkedIn session and no non-LinkedIn stages to run. "
-                        "Run 'job-search login' to sign in."
+                        "Run 'job-search login' to sign in once network is available."
                     )
+                    self.aborted_no_stages = True
+                    self._shutdown.request_shutdown()
                     return
                 logger.warning(
                     "No valid LinkedIn session. Skipping {} and continuing with {}.",

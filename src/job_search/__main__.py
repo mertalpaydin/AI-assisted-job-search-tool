@@ -117,12 +117,22 @@ def run(config: str, resume: bool, log_level: str | None, stages: tuple[str, ...
     finally:
         coordinator.cleanup()
 
-    # Only mark the day done if this process actually held the run lock. A run
-    # that exited because another was already in progress has done nothing, and
-    # marking it would suppress the catch-up that should still happen.
+    # Only mark the day done if this process actually held the run lock and
+    # was not aborted without running stages (e.g. dropped due to dead session or offline network).
     if once_daily and getattr(coordinator, "_lock_held", False):
-        runcontrol.mark_ran_today(cfg.execution.run_marker_file, once_daily)
-        logger.info("Recorded '{}' as completed for today", once_daily)
+        if getattr(coordinator, "aborted_no_stages", False):
+            logger.warning(
+                "Skipping recording '{}' as completed for today: no stages were able to run",
+                once_daily,
+            )
+        elif once_daily == "scrape" and getattr(coordinator, "linkedin_session_invalid", False):
+            logger.warning(
+                "Skipping recording '{}' as completed for today: LinkedIn scraping stages were dropped",
+                once_daily,
+            )
+        else:
+            runcontrol.mark_ran_today(cfg.execution.run_marker_file, once_daily)
+            logger.info("Recorded '{}' as completed for today", once_daily)
 
 
 # ---------------------------------------------------------------------------
@@ -447,10 +457,15 @@ def status(config: str) -> None:
     session = load_session(cfg.auth.session_file)
     if session is None:
         click.echo("LinkedIn session: none stored        (run: job-search login)")
-    elif validate_session(session):
-        click.echo(f"LinkedIn session: valid              (saved {session_saved_at(cfg.auth.session_file)})")
     else:
-        click.echo("LinkedIn session: EXPIRED            (run: job-search login)")
+        from job_search.core.session_store import SessionStatus, check_session_validity
+        status, reason = check_session_validity(session)
+        if status == SessionStatus.VALID:
+            click.echo(f"LinkedIn session: valid              (saved {session_saved_at(cfg.auth.session_file)})")
+        elif status == SessionStatus.UNREACHABLE:
+            click.echo(f"LinkedIn session: UNREACHABLE        (network issue: {reason})")
+        else:
+            click.echo(f"LinkedIn session: EXPIRED            ({reason} - run: job-search login)")
 
     holder = runcontrol.is_locked(
         cfg.execution.lock_file, cfg.execution.lock_stale_after_minutes

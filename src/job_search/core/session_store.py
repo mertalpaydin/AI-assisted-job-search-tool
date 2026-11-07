@@ -11,14 +11,22 @@ typically months.
 """
 from __future__ import annotations
 
+from enum import Enum
 import json
 import os
 import stat
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
 from loguru import logger
+
+
+class SessionStatus(str, Enum):
+    VALID = "valid"
+    EXPIRED = "expired"
+    UNREACHABLE = "unreachable"
 
 # One cheap authenticated call used to decide whether a restored session works.
 _VALIDATION_URL = (
@@ -128,28 +136,82 @@ def session_saved_at(path: str) -> str | None:
         return None
 
 
-def validate_session(session: requests.Session, timeout: int = 15) -> bool:
-    """Return True when the session is still authenticated.
+def check_session_validity(
+    session: requests.Session,
+    timeout: int = 15,
+    retries: int = 3,
+    retry_delay: float = 3.0,
+) -> tuple[SessionStatus, str]:
+    """Check whether the stored session is authenticated, distinguishing network issues.
 
-    One request. Anything other than a clean 200 is treated as invalid, which
-    is deliberately strict: a scheduled run should skip LinkedIn rather than
-    hammer it with a session that might be half-dead.
+    Retries on transient network/DNS errors (ConnectionError, Timeout, getaddrinfo failed)
+    because laptops resuming from sleep often take several seconds to connect to Wi-Fi.
+
+    Returns:
+        (SessionStatus.VALID, "Session is valid")
+        (SessionStatus.EXPIRED, "Reason for rejection")
+        (SessionStatus.UNREACHABLE, "Reason for connection failure")
     """
     from job_search.scraping.auth import make_headers
 
-    try:
-        resp = session.get(_VALIDATION_URL, headers=make_headers(session), timeout=timeout)
-    except requests.RequestException as exc:
-        logger.warning("Session validation failed to reach LinkedIn: {}", exc)
-        return False
+    last_error: Exception | None = None
+    for attempt in range(1, retries + 1):
+        try:
+            resp = session.get(_VALIDATION_URL, headers=make_headers(session), timeout=timeout)
+            if "/login" in resp.url or "/checkpoint" in resp.url:
+                msg = f"Stored LinkedIn session redirected to {resp.url}"
+                logger.info(msg)
+                return SessionStatus.EXPIRED, msg
+            if resp.status_code == 200:
+                return SessionStatus.VALID, "Session is valid"
+            if resp.status_code in (401, 403):
+                msg = f"Stored LinkedIn session rejected (HTTP {resp.status_code})"
+                logger.info(msg)
+                return SessionStatus.EXPIRED, msg
 
-    if resp.status_code == 200:
-        return True
-    if resp.status_code in (401, 403):
-        logger.info("Stored LinkedIn session rejected (HTTP {})", resp.status_code)
-    else:
-        logger.warning("Session validation returned HTTP {}", resp.status_code)
-    return False
+            msg = f"Session validation returned HTTP {resp.status_code}"
+            logger.warning(msg)
+            return SessionStatus.EXPIRED, msg
+
+        except requests.RequestException as exc:
+            last_error = exc
+            if attempt < retries:
+                logger.warning(
+                    "Session validation attempt {}/{} failed to reach LinkedIn ({}). Retrying in {:.1f}s...",
+                    attempt,
+                    retries,
+                    exc,
+                    retry_delay,
+                )
+                time.sleep(retry_delay)
+            else:
+                logger.warning(
+                    "Session validation failed to reach LinkedIn after {} attempts: {}",
+                    retries,
+                    exc,
+                )
+
+    return (
+        SessionStatus.UNREACHABLE,
+        f"Failed to reach LinkedIn after {retries} attempts: {last_error}",
+    )
+
+
+def validate_session(
+    session: requests.Session,
+    timeout: int = 15,
+    retries: int = 3,
+    retry_delay: float = 3.0,
+) -> bool:
+    """Return True when the session is still authenticated.
+
+    Retries transient network errors before deciding. Returns False if expired
+    or if LinkedIn remains unreachable.
+    """
+    status, _ = check_session_validity(
+        session, timeout=timeout, retries=retries, retry_delay=retry_delay
+    )
+    return status == SessionStatus.VALID
 
 
 def clear_session(path: str) -> None:

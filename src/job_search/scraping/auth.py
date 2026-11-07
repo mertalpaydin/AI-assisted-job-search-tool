@@ -229,7 +229,10 @@ def get_session(
     None instead of opening a browser on a machine nobody is sitting at.
     """
     from job_search.core.session_store import (
-        load_session, save_session, validate_session,
+        SessionStatus,
+        check_session_validity,
+        load_session,
+        save_session,
     )
 
     stored = load_session(session_file)
@@ -237,10 +240,24 @@ def get_session(
         if not validate:
             logger.info("Using stored LinkedIn session (not validated)")
             return stored
-        if validate_session(stored):
+        status, reason = check_session_validity(stored)
+        if status == SessionStatus.VALID:
             logger.info("Stored LinkedIn session is valid, no login needed")
             return stored
-        logger.info("Stored LinkedIn session is no longer valid")
+        elif status == SessionStatus.UNREACHABLE:
+            logger.warning("Could not reach LinkedIn to validate session: {}", reason)
+            if not interactive:
+                logger.error(
+                    "LinkedIn is unreachable and interactive login is disabled for scheduled runs. "
+                    "Skipping LinkedIn operations until network is restored."
+                )
+                return None
+            logger.warning(
+                "Network unreachable. Skipping interactive login until network is restored."
+            )
+            return None
+        else:
+            logger.info("Stored LinkedIn session is no longer valid ({})", reason)
 
     if not interactive:
         logger.error(
