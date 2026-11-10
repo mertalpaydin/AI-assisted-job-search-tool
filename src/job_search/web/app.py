@@ -537,6 +537,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
 
     return render_template(
         "jobs.html", jobs=job_list, status_filter=status_filter,
+        include_expired=inc_exp,
         statuses=APPLICATION_STATUSES, show_all=True,
         is_wide=is_wide, show_drive=show_drive, max_drive=max_drive_param,
         search_area=scope if not is_wide else "", search_area_names=_search_area_names(),
@@ -658,6 +659,7 @@ def jobs_unscreened():
 
     return render_template(
         "jobs.html", jobs=job_list, status_filter=status_filter,
+        include_expired="",
         statuses=APPLICATION_STATUSES, show_all=True, is_unscreened=True,
         page_title="Unscreened Jobs",
         base_url="/jobs/unscreened",

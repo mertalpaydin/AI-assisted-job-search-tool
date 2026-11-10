@@ -142,3 +142,37 @@ def test_company_counts_cache(clean_db):
     counts_fresh = _get_cached_company_counts(db, scope="all", include_expired=True)
     assert len(counts_fresh) == 2
 
+
+def test_include_expired_web_ui(tmp_path):
+    from job_search.web.app import init_app
+
+    db_path = str(tmp_path / "web_test.db")
+    db = DatabaseManager(db_path)
+    db.insert_job(9101, "python", "berlin", title="Active Alpha Listing", scope="local")
+    db.update_job_details(9101, {"company_name": "TestCo", "formattedLocation": "Berlin"})
+    db.insert_job(9102, "python", "berlin", title="Stale Beta Listing", scope="local")
+    db.update_job_details(9102, {"company_name": "TestCo", "formattedLocation": "Berlin"})
+    with db._cursor() as cur:
+        cur.execute("UPDATE jobs SET application_status = 'expired' WHERE job_id = 9102")
+
+    app = init_app(db)
+    app.config["TESTING"] = True
+
+    with app.test_client() as client:
+        # Default all-jobs view: hides expired, button offers "Include expired"
+        resp = client.get("/jobs/all")
+        html = resp.get_data(as_text=True)
+        assert "Active Alpha Listing" in html
+        assert "Stale Beta Listing" not in html
+        assert "Include expired" in html
+
+        # With inc_exp=1: includes expired, button shows "Expired included" with active style
+        resp_exp = client.get("/jobs/all?inc_exp=1")
+        html_exp = resp_exp.get_data(as_text=True)
+        assert "Active Alpha Listing" in html_exp
+        assert "Stale Beta Listing" in html_exp
+        assert "Expired included" in html_exp
+        assert "btn-warning" in html_exp
+        assert "inc_exp=1" in html_exp
+
+
