@@ -202,7 +202,7 @@ class RecruiterMessageConfig(BaseModel):
     multi-second web search on top of the generation.
     """
 
-    model: str = "gemini-3.8-flash"
+    model: str = "gemini-4-hydrogen"
     temperature: float = 0.5
     max_tokens: int = 2048
     use_search_grounding: bool = False
@@ -218,7 +218,7 @@ class RecruiterMessageConfig(BaseModel):
 class AssistantConfig(BaseModel):
     """On-demand AI application assistant for answering form questions."""
 
-    model: str = "gemini-3.8-flash"
+    model: str = "gemini-4-hydrogen"
     temperature: float = 0.5
     max_tokens: int = 2048
     chat_dir: str = "data/chats"
@@ -227,7 +227,7 @@ class AssistantConfig(BaseModel):
 class SalaryResearchConfig(BaseModel):
     """On-demand grounded salary research for job postings."""
 
-    model: str = "gemini-3.8-flash"
+    model: str = "gemini-4-hydrogen"
     temperature: float = 0.2
     max_tokens: int = 4096
     chat_dir: str = "data/salary_chats"

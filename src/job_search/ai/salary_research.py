@@ -163,7 +163,7 @@ def _call_gemini_salary(
     # Enable Google Search grounding tool
     tools = [genai_types.Tool(google_search=genai_types.GoogleSearch())]
 
-    model_name = getattr(cfg, "model", "gemini-3.8-flash")
+    model_name = getattr(cfg, "model", "gemini-4-hydrogen")
     temperature = getattr(cfg, "temperature", 0.2)
     max_tokens = getattr(cfg, "max_tokens", 2048)
 

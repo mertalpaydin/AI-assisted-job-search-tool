@@ -714,10 +714,10 @@ def job_detail(job_id: int):
     from job_search.ai.assistant import load_chat
     from job_search.ai.salary_research import load_salary_chat
     assistant_chat_history = load_chat(job.assistant_chat_file)
-    assistant_model = getattr(getattr(_config, "assistant", None), "model", "gemini-3.8-flash")
+    assistant_model = getattr(getattr(_config, "assistant", None), "model", "gemini-4-hydrogen")
     chat_dir = getattr(getattr(_config, "salary_research", None), "chat_dir", "data/salary_chats")
     salary_chat_history = load_salary_chat(job_id, is_external=False, chat_dir=chat_dir)
-    salary_model = getattr(getattr(_config, "salary_research", None), "model", "gemini-3.8-flash")
+    salary_model = getattr(getattr(_config, "salary_research", None), "model", "gemini-4-hydrogen")
     return render_template("job_detail.html", job=job, statuses=APPLICATION_STATUSES,
                            archetype_labels=ARCHETYPE_LABELS,
                            cl_mode=get_cl_mode(),
@@ -2204,10 +2204,10 @@ def external_job_detail(job_id: int):
     from job_search.ai.salary_research import load_salary_chat
     chat_file = job.get("assistant_chat_file")
     assistant_chat_history = load_chat(chat_file) if chat_file else []
-    assistant_model = getattr(getattr(_config, "assistant", None), "model", "gemini-3.8-flash") if _config else "gemini-3.8-flash"
+    assistant_model = getattr(getattr(_config, "assistant", None), "model", "gemini-4-hydrogen") if _config else "gemini-4-hydrogen"
     chat_dir = getattr(getattr(_config, "salary_research", None), "chat_dir", "data/salary_chats")
     salary_chat_history = load_salary_chat(job_id, is_external=True, chat_dir=chat_dir)
-    salary_model = getattr(getattr(_config, "salary_research", None), "model", "gemini-3.8-flash") if _config else "gemini-3.8-flash"
+    salary_model = getattr(getattr(_config, "salary_research", None), "model", "gemini-4-hydrogen") if _config else "gemini-4-hydrogen"
 
     from job_search.scraping.external.providers import MARKDOWN_SOURCES
 

@@ -67,7 +67,7 @@ screening:
 
 # Cover Letter Generation
 cover_letter:
-  model: "gemini-3.8-flash"
+  model: "gemini-4-hydrogen"
   temperature: 0.7
   max_tokens: 1000
   rate_limits:
@@ -77,14 +77,14 @@ cover_letter:
 
 # On-demand AI Application Assistant (job page Q&A)
 assistant:
-  model: "gemini-3.8-flash"
+  model: "gemini-4-hydrogen"
   temperature: 0.5
   max_tokens: 2048
   chat_dir: "data/chats"
 
 # Grounded Market Salary Research & Fit Analysis (live Google Search Grounding)
 salary_research:
-  model: "gemini-3.8-flash"
+  model: "gemini-4-hydrogen"
   temperature: 0.2
   max_tokens: 4096
   chat_dir: "data/salary_chats"
