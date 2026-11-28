@@ -241,7 +241,7 @@ class DetailsWorker:
                 self._error_count = 0
             except JobNotFoundError:
                 logger.debug("Job {} no longer exists on LinkedIn — removing from DB", job_id)
-                self._db.delete_job(job_id)
+                self._db.delete_job(job_id, ignore_reason="404")
             except Exception as exc:
                 logger.warning("Details error for job {}: {}", job_id, exc)
                 self._error_count += 1
@@ -264,7 +264,7 @@ class DetailsWorker:
         company_name: str | None = fields.get("company_name")
         if company_name and company_name.lower() in self._blocked_companies:
             logger.debug("Blocked company '{}' — deleting job {}", company_name, job_id)
-            self._db.delete_job(job_id)
+            self._db.delete_job(job_id, ignore_reason="blocked_company")
             return
 
         lang = fields["detected_language"]

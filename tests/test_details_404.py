@@ -68,6 +68,7 @@ class TestDetails404Handling:
         _run_worker_until_queue_empty(w, details_q, shutdown)
 
         assert not db.job_exists(5500), "Job should have been deleted on 404"
+        assert db.is_job_ignored(5500), "404 job should be recorded in ignored_jobs"
         assert screening_q.empty(), "404 jobs should not reach the screening queue"
 
     def test_404_does_not_increment_error_count(self, worker_parts, db: DatabaseManager) -> None:
@@ -96,3 +97,26 @@ class TestDetails404Handling:
         row = db.get_job_details(7700)
         assert row is not None
         assert row.scraped == -1, "Non-404 errors should mark job as error (scraped=-1)"
+
+    def test_blocked_company_deletes_and_ignores_job(self, worker_parts, db: DatabaseManager) -> None:
+        w, session, shutdown, details_q, screening_q = worker_parts
+        w._blocked_companies = frozenset({"blocked corp"})
+
+        db.insert_job(7800, "kw", "loc")
+        session.get.return_value = _make_response(200, {
+            "data": {"title": "Buyer"},
+            "included": [
+                {
+                    "$type": "com.linkedin.voyager.organization.Company",
+                    "entityUrn": "urn:li:fs_normalized_company:123",
+                    "name": "Blocked Corp",
+                }
+            ],
+        })
+        details_q.put(7800)
+
+        _run_worker_until_queue_empty(w, details_q, shutdown)
+
+        assert not db.job_exists(7800)
+        assert db.is_job_ignored(7800)
+        assert screening_q.empty()

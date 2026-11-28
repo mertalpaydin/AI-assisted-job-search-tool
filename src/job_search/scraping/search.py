@@ -221,6 +221,9 @@ class SearchWorker:
                             logger.info("Job {} moved from wide to local scope", stub.job_id)
                     continue
 
+                if self._db.is_job_ignored(stub.job_id):
+                    continue
+
                 # Rejected titles are still stored, with the rule that rejected
                 # them, but never fetched or screened.
                 reason = self._title_prefilter.reason(stub.title)

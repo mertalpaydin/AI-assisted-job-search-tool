@@ -89,6 +89,19 @@ class TestJobOperations:
     def test_delete_nonexistent_job_does_not_raise(self, db: DatabaseManager) -> None:
         db.delete_job(99998)  # should silently succeed
 
+    def test_delete_job_with_ignore_reason_records_ignored_job(self, db: DatabaseManager) -> None:
+        db.insert_job(4004, "kw", "loc")
+        assert not db.is_job_ignored(4004)
+        db.delete_job(4004, ignore_reason="blocked_company")
+        assert not db.job_exists(4004)
+        assert db.is_job_ignored(4004)
+
+    def test_delete_job_without_ignore_reason_does_not_ignore(self, db: DatabaseManager) -> None:
+        db.insert_job(4005, "kw", "loc")
+        db.delete_job(4005)
+        assert not db.job_exists(4005)
+        assert not db.is_job_ignored(4005)
+
     def test_get_job_details_returns_none_for_unknown(self, db: DatabaseManager) -> None:
         assert db.get_job_details(99999) is None
 

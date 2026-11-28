@@ -187,6 +187,12 @@ CREATE TABLE IF NOT EXISTS job_descriptions (
     companyDescription TEXT,
     FOREIGN KEY (job_id) REFERENCES jobs(job_id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS ignored_jobs (
+    job_id INTEGER PRIMARY KEY,
+    reason TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 # ---------------------------------------------------------------------------
@@ -1554,7 +1560,7 @@ class DatabaseManager:
                 out.extend((r[0], r[1], r[2], r[3]) for r in cur.fetchall())
         return out
 
-    def delete_job(self, job_id: int) -> None:
+    def delete_job(self, job_id: int, ignore_reason: str | None = None) -> None:
         with self._cursor() as cur:
             cur.execute("DELETE FROM cover_letters WHERE job_id = ?", (job_id,))
             cur.execute("DELETE FROM screening_results WHERE job_id = ?", (job_id,))
@@ -1562,6 +1568,17 @@ class DatabaseManager:
             cur.execute("DELETE FROM job_descriptions WHERE job_id = ?", (job_id,))
             cur.execute("DELETE FROM job_skills WHERE job_id = ?", (job_id,))
             cur.execute("DELETE FROM jobs WHERE job_id = ?", (job_id,))
+            if ignore_reason is not None:
+                cur.execute(
+                    "INSERT OR REPLACE INTO ignored_jobs (job_id, reason) VALUES (?, ?)",
+                    (job_id, ignore_reason),
+                )
+
+    def is_job_ignored(self, job_id: int) -> bool:
+        """Return True if the job was previously deleted and marked to skip."""
+        with self._cursor() as cur:
+            cur.execute("SELECT 1 FROM ignored_jobs WHERE job_id = ?", (job_id,))
+            return cur.fetchone() is not None
 
     def get_jobs_pending_details(self) -> list[int]:
         with self._cursor() as cur:
