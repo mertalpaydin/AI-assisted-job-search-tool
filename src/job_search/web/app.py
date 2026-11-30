@@ -324,12 +324,27 @@ def _get_page() -> int:
         return 1
 
 
+def _parse_drive_hours(param: str) -> int | None:
+    """Parse an hour string (e.g. '2.5') into non-negative minutes, or None."""
+    if not param:
+        return None
+    try:
+        val = float(param)
+    except ValueError:
+        return None
+    if val < 0 or val != val:  # reject negative or NaN
+        return None
+    return int(val * 60)
+
+
 @app.route("/jobs")
 def jobs():
     db = get_db()
     status_filter  = request.args.get("status", "")
     sort_by        = request.args.get("sort", "created_at")
     sort_dir       = request.args.get("dir", "desc")
+    sort2          = request.args.get("sort2", "").strip()
+    dir2           = request.args.get("dir2", "asc").strip()
     search         = request.args.get("search", "").strip()
     remote_filter  = request.args.get("remote", "")   # "1" remote-only, "-1" hide-remote
     potentially_remote_filter = request.args.get("pr", request.args.get("pot_remote", "")).strip()
@@ -392,6 +407,8 @@ def jobs():
         prefilter_filter=prefilter_filter,
         size_filter=size_filter,
         language_filter=language_filter,
+        secondary_sort_by=sort2 or None,
+        secondary_sort_dir=dir2,
     )
     total_pages = max(1, (total + _PAGE_SIZE - 1) // _PAGE_SIZE)
     distinct_keywords = db.get_distinct_keywords()
@@ -400,6 +417,7 @@ def jobs():
         "jobs.html", jobs=job_list, status_filter=status_filter,
         statuses=APPLICATION_STATUSES, show_all=False,
         current_sort=sort_by, current_dir=sort_dir,
+        current_sort2=sort2, current_dir2=dir2,
         cl_mode=get_cl_mode(),
         search_query=search,
         remote_filter=remote_filter, cl_filter=cl_filter,
@@ -448,15 +466,16 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
     is_wide = base_url == "/wide"
     show_drive = scope != "local"
     max_drive_param = request.args.get("md", "").strip() if show_drive else ""
-    try:
-        max_drive_val = int(float(max_drive_param) * 60) if max_drive_param else None
-    except ValueError:
-        max_drive_val = None
+    min_drive_param = request.args.get("mind", "").strip() if show_drive else ""
+    max_drive_val = _parse_drive_hours(max_drive_param)
+    min_drive_val = _parse_drive_hours(min_drive_param)
     status_filter  = request.args.get("status", "")
     inc_exp        = request.args.get("inc_exp", "").strip()
     include_expired = True if status_filter else (inc_exp == "1")
     sort_by        = request.args.get("sort", "created_at")
     sort_dir       = request.args.get("dir", "desc")
+    sort2          = request.args.get("sort2", "").strip()
+    dir2           = request.args.get("dir2", "asc").strip()
     search         = request.args.get("search", "").strip()
     remote_filter  = request.args.get("remote", "")
     potentially_remote_filter = request.args.get("pr", request.args.get("pot_remote", "")).strip()
@@ -506,10 +525,12 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
         limit=200,
         scope=scope,
         max_drive_minutes=max_drive_val,
+        min_drive_minutes=min_drive_val,
         include_expired=include_expired,
     )
     job_list, total = db.get_all_jobs(
         sort_by=sort_by, sort_dir=sort_dir,
+        secondary_sort_by=sort2 or None, secondary_sort_dir=dir2,
         search=search, status=status_filter,
         remote_filter=remote_filter,
         potentially_remote_filter=potentially_remote_filter,
@@ -530,6 +551,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
         selected_filter=selected_filter,
         scope=scope,
         max_drive_minutes=max_drive_val,
+        min_drive_minutes=min_drive_val,
         include_expired=include_expired,
     )
     total_pages = max(1, (total + _PAGE_SIZE - 1) // _PAGE_SIZE)
@@ -539,10 +561,12 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
         "jobs.html", jobs=job_list, status_filter=status_filter,
         include_expired=inc_exp,
         statuses=APPLICATION_STATUSES, show_all=True,
-        is_wide=is_wide, show_drive=show_drive, max_drive=max_drive_param,
+        is_wide=is_wide, show_drive=show_drive,
+        max_drive=max_drive_param, min_drive=min_drive_param,
         search_area=scope if not is_wide else "", search_area_names=_search_area_names(),
         base_url=base_url, page_title=page_title,
         current_sort=sort_by, current_dir=sort_dir,
+        current_sort2=sort2, current_dir2=dir2,
         cl_mode=get_cl_mode(),
         search_query=search,
         remote_filter=remote_filter, cl_filter=cl_filter,
@@ -576,13 +600,14 @@ def jobs_unscreened():
     scope = area if area in _SEARCH_AREAS else "local"
     show_drive = scope != "local"
     max_drive_param = request.args.get("md", "").strip() if show_drive else ""
-    try:
-        max_drive_val = int(float(max_drive_param) * 60) if max_drive_param else None
-    except ValueError:
-        max_drive_val = None
+    min_drive_param = request.args.get("mind", "").strip() if show_drive else ""
+    max_drive_val = _parse_drive_hours(max_drive_param)
+    min_drive_val = _parse_drive_hours(min_drive_param)
     status_filter  = request.args.get("status", "")
     sort_by        = request.args.get("sort", "created_at")
     sort_dir       = request.args.get("dir", "desc")
+    sort2          = request.args.get("sort2", "").strip()
+    dir2           = request.args.get("dir2", "asc").strip()
     search         = request.args.get("search", "").strip()
     remote_filter  = request.args.get("remote", "")
     potentially_remote_filter = request.args.get("pr", request.args.get("pot_remote", "")).strip()
@@ -631,9 +656,11 @@ def jobs_unscreened():
         limit=200,
         scope=scope,
         max_drive_minutes=max_drive_val,
+        min_drive_minutes=min_drive_val,
     )
     job_list, total = db.get_all_jobs(
         sort_by=sort_by, sort_dir=sort_dir,
+        secondary_sort_by=sort2 or None, secondary_sort_dir=dir2,
         search=search, status=status_filter,
         remote_filter=remote_filter,
         potentially_remote_filter=potentially_remote_filter,
@@ -653,6 +680,7 @@ def jobs_unscreened():
         language_filter=language_filter,
         scope=scope,
         max_drive_minutes=max_drive_val,
+        min_drive_minutes=min_drive_val,
     )
     total_pages = max(1, (total + _PAGE_SIZE - 1) // _PAGE_SIZE)
     distinct_keywords = db.get_distinct_keywords()
@@ -663,9 +691,10 @@ def jobs_unscreened():
         statuses=APPLICATION_STATUSES, show_all=True, is_unscreened=True,
         page_title="Unscreened Jobs",
         base_url="/jobs/unscreened",
-        show_drive=show_drive, max_drive=max_drive_param,
+        show_drive=show_drive, max_drive=max_drive_param, min_drive=min_drive_param,
         search_area=scope, search_area_names=_search_area_names(),
         current_sort=sort_by, current_dir=sort_dir,
+        current_sort2=sort2, current_dir2=dir2,
         cl_mode=get_cl_mode(),
         search_query=search,
         remote_filter=remote_filter, cl_filter=cl_filter,

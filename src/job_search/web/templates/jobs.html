@@ -6,6 +6,7 @@
   individual values as needed.  Reset page to 1 whenever a filter changes.
 #}
 {% macro page_url(p=page, s=current_sort, d=current_dir,
+                  s2=current_sort2|default(''), d2=current_dir2|default('asc'),
                   st=status_filter, sq=search_query,
                   rm=remote_filter, cl=cl_filter,
                   df=date_from, dt=date_to, ex=exclude_companies,
@@ -13,9 +14,10 @@
                   kw=keyword_filter, ger=german_filter, mm=min_match, at=apply_type,
                   ar=archetype_filter, pf=prefilter_filter, sz=size_filter,
                   sc=screened_filter, lg=language_filter, sel=selected_filter,
-                  md=max_drive, ar2=search_area, pr=potentially_remote_filter,
+                  md=max_drive, mnd=min_drive|default(''), ar2=search_area, pr=potentially_remote_filter,
                   ie=include_expired) -%}
   {{ base_url if base_url else ("/jobs/all" if show_all else "/jobs") }}?page={{ p }}&sort={{ s }}&dir={{ d }}
+  {%- if s2 %}&sort2={{ s2 }}&dir2={{ d2 }}{% endif %}
   {%- if st %}&status={{ st }}{% endif %}
   {%- if ie %}&inc_exp={{ ie }}{% endif %}
   {%- if sq %}&search={{ sq | urlencode }}{% endif %}
@@ -35,6 +37,7 @@
   {%- if lg %}&lang={{ lg }}{% endif %}
   {%- if sel %}&sel={{ sel }}{% endif %}
   {%- if md %}&md={{ md }}{% endif %}
+  {%- if mnd %}&mind={{ mnd }}{% endif %}
   {%- if ar2 and (ar2 != 'all' if show_all and not is_unscreened else ar2 != 'local') %}&area={{ ar2 }}{% endif %}
   {%- for e in ex %}&exc={{ e | urlencode }}{% endfor %}
   {%- for i in inc %}&inc={{ i | urlencode }}{% endfor %}
@@ -42,11 +45,13 @@
 
 {% macro sort_link(field, label) %}
   {% set next_dir = "asc" if (current_sort == field and current_dir == "desc") else "desc" %}
-  <a href="{{ page_url(p=1, s=field, d=next_dir) }}"
+  <a href="{{ page_url(p=1, s=field, d=next_dir, s2='') }}"
      class="text-decoration-none {% if current_sort == field %}fw-bold text-light{% else %}text-secondary{% endif %}">
     {{ label }}
     {% if current_sort == field %}
       <i class="bi bi-caret-{{ 'up' if current_dir == 'asc' else 'down' }}-fill ms-1" style="font-size:0.7rem"></i>
+    {% elif current_sort2|default('') == field %}
+      <span class="badge bg-primary ms-1" style="font-size:0.6rem" title="Secondary sort">2nd {{ '↑' if current_dir2|default('asc') == 'asc' else '↓' }}</span>
     {% endif %}
   </a>
 {% endmacro %}
@@ -59,7 +64,7 @@
     {{ page_title if page_title else ("All Scraped Jobs" if show_all else "Selected Jobs") }}
     <span class="badge bg-secondary ms-2">{{ total }}</span>
   </h4>
-  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or (search_area and (search_area != 'all' if not is_unscreened else search_area != 'local')) or include_expired %}
+  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or min_drive|default('') or current_sort2|default('') or (search_area and (search_area != 'all' if not is_unscreened else search_area != 'local')) or include_expired %}
   <a href="{{ current_base }}" class="btn btn-sm btn-outline-secondary">
     <i class="bi bi-x me-1"></i>Clear all filters
   </a>
@@ -124,23 +129,35 @@
     <ul class="dropdown-menu p-2 shadow" style="min-width:180px">
       {% for value, label in search_area_names.items() %}
       <li><a class="dropdown-item small {% if search_area == value %}active{% endif %}"
-             href="{{ page_url(p=1, ar2=value, md='' if value == 'local' else max_drive) }}">{{ label }}</a></li>
+             href="{{ page_url(p=1, ar2=value, md='' if value == 'local' else max_drive, mnd='' if value == 'local' else min_drive|default('')) }}">{{ label }}</a></li>
       {% endfor %}
     </ul>
   </div>
   {% endif %}
 
-  {# Max drive time (searches that include the wide one) #}
+  {# Drive time min/max filter + Match + Drive double sort (searches that include the wide one) #}
   {% if show_drive %}
-  <div class="btn-group btn-group-sm" role="group" aria-label="Max drive time">
-    {% for hrs in ['2', '2.5', '3', '3.5'] %}
-    <a href="{{ page_url(p=1, md='' if max_drive == hrs else hrs) }}"
-       class="btn {{ 'btn-success' if max_drive == hrs else 'btn-outline-success' }}"
-       title="Only jobs within {{ hrs }}h drive">
-      {% if loop.first %}<i class="bi bi-car-front me-1"></i>{% endif %}&le;{{ hrs }}h
-    </a>
-    {% endfor %}
+  <div class="input-group input-group-sm" style="width:auto" aria-label="Drive time range (hours)">
+    <span class="input-group-text" title="Drive time range in hours"><i class="bi bi-car-front me-1"></i>Drive (h)</span>
+    <input type="number" id="drive-min" class="form-control" style="width:76px"
+           step="0.5" min="0" placeholder="Min" value="{{ min_drive|default('') }}"
+           aria-label="Minimum drive hours" title="Minimum drive time (hours)">
+    <input type="number" id="drive-max" class="form-control" style="width:76px"
+           step="0.5" min="0" placeholder="Max" value="{{ max_drive }}"
+           aria-label="Maximum drive hours" title="Maximum drive time (hours)">
+    <button type="button" id="drive-filter-apply" class="btn {{ 'btn-success' if (min_drive|default('') or max_drive) else 'btn-outline-success' }}"
+            title="Apply drive time filter">Apply</button>
+    {% if min_drive|default('') or max_drive %}
+    <a href="{{ page_url(p=1, md='', mnd='') }}" class="btn btn-outline-secondary" title="Clear drive time filter">&times;</a>
+    {% endif %}
   </div>
+
+  {% set is_match_drive = (current_sort == 'cv_match_score' and current_dir == 'desc' and current_sort2|default('') == 'drive_minutes' and current_dir2|default('asc') == 'asc') %}
+  <a href="{{ page_url(p=1, s='cv_match_score', d='desc', s2='' if is_match_drive else 'drive_minutes', d2='asc') }}"
+     class="btn btn-sm {{ 'btn-primary' if is_match_drive else 'btn-outline-primary' }}"
+     title="Sort by highest match score, then lowest commute time">
+    <i class="bi bi-sort-down me-1"></i>Match &darr; + Drive &uarr;
+  </a>
   {% endif %}
 
   {# CL ready toggle #}
@@ -954,6 +971,35 @@
       }
     });
   }
+
+  // Drive time min/max filter
+  const driveMinInput = document.getElementById('drive-min');
+  const driveMaxInput = document.getElementById('drive-max');
+  const driveApplyBtn = document.getElementById('drive-filter-apply');
+  function applyDriveFilter() {
+    const url = new URL(window.location.href);
+    const minVal = driveMinInput ? driveMinInput.value.trim() : '';
+    const maxVal = driveMaxInput ? driveMaxInput.value.trim() : '';
+    if (minVal) url.searchParams.set('mind', minVal);
+    else        url.searchParams.delete('mind');
+    if (maxVal) url.searchParams.set('md', maxVal);
+    else        url.searchParams.delete('md');
+    url.searchParams.delete('page');
+    window.location.href = url.toString();
+  }
+  if (driveApplyBtn) {
+    driveApplyBtn.addEventListener('click', applyDriveFilter);
+  }
+  [driveMinInput, driveMaxInput].forEach(function(el) {
+    if (el) {
+      el.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyDriveFilter();
+        }
+      });
+    }
+  });
 
   // Date pickers: navigate immediately on change
   if (scrapedFrom) {

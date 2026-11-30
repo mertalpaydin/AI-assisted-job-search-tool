@@ -359,6 +359,50 @@ class TestWideWeb:
         assert "Far Role" not in client.get("/wide?md=3").get_data(as_text=True)
         assert "Far Role" in client.get("/wide?md=3.5").get_data(as_text=True)
 
+    def test_wide_page_min_and_max_drive_filter(self, db, client) -> None:
+        _scraped(db, 721, "wide", title="Near Role", location="Mainz, Rhineland-Palatinate, Germany")
+        _scraped(db, 722, "wide", title="Mid Role", location="Wesel, North Rhine-Westphalia, Germany")
+        _scraped(db, 723, "wide", title="Very Far Role", location="Munich, Bavaria, Germany")
+        db.upsert_drive_time("mainz|rhineland-palatinate", "Mainz", 60)
+        db.upsert_drive_time("wesel|north rhine-westphalia", "Wesel", 180)
+        db.upsert_drive_time("munich|bavaria", "Munich", 240)
+
+        # Min only: >= 3.5h (210 min)
+        html_min = client.get("/wide?mind=3.5").get_data(as_text=True)
+        assert "Near Role" not in html_min
+        assert "Mid Role" not in html_min
+        assert "Very Far Role" in html_min
+
+        # Range: 2.5h..3.5h (150..210 min)
+        html_range = client.get("/wide?mind=2.5&md=3.5").get_data(as_text=True)
+        assert "Near Role" not in html_range
+        assert "Mid Role" in html_range
+        assert "Very Far Role" not in html_range
+
+    def test_double_sort_match_then_drive(self, db, client) -> None:
+        _scraped(db, 731, "wide", title="Far High Match", location="Munich, Bavaria, Germany")
+        _scraped(db, 732, "wide", title="Close High Match", location="Mainz, Rhineland-Palatinate, Germany")
+        _scraped(db, 733, "wide", title="Unknown Drive High Match", location="Hesse, Germany")
+        _scraped(db, 734, "wide", title="Close Lower Match", location="Mainz, Rhineland-Palatinate, Germany")
+        db.upsert_drive_time("munich|bavaria", "Munich", 240)
+        db.upsert_drive_time("mainz|rhineland-palatinate", "Mainz", 50)
+        with db._cursor() as cur:
+            cur.execute("UPDATE jobs SET cv_match_score = 0.90 WHERE job_id IN (731, 732, 733)")
+            cur.execute("UPDATE jobs SET cv_match_score = 0.80 WHERE job_id = 734")
+
+        rows, _ = db.get_all_jobs(
+            scope="wide",
+            sort_by="cv_match_score",
+            sort_dir="desc",
+            secondary_sort_by="drive_minutes",
+            secondary_sort_dir="asc",
+        )
+        ordered_ids = [r.job_id for r in rows if r.job_id in {731, 732, 733, 734}]
+        assert ordered_ids == [732, 731, 733, 734]
+
+        html = client.get("/wide?sort=cv_match_score&dir=desc&sort2=drive_minutes&dir2=asc").get_data(as_text=True)
+        assert html.index("Close High Match") < html.index("Far High Match") < html.index("Unknown Drive High Match") < html.index("Close Lower Match")
+
     def test_import_into_wide_scope(self, db, client) -> None:
         resp = client.post("/jobs/import", data={"job_ids": "4411863756", "scope": "wide"})
         assert resp.status_code == 200

@@ -615,6 +615,41 @@ _SORT_EXPRESSIONS: dict[str, str] = {
 }
 
 
+def _sort_expr(field: str, default_col: str) -> str:
+    """Resolve a sort field name to a safe SQL expression."""
+    if field in _SORT_EXPRESSIONS:
+        return _SORT_EXPRESSIONS[field]
+    col = field if field in _SORTABLE_FIELDS else default_col
+    return f"j.{col}"
+
+
+def _build_order_by(
+    sort_by: str,
+    sort_dir: str,
+    default_col: str,
+    secondary_sort_by: str | None = None,
+    secondary_sort_dir: str = "asc",
+) -> str:
+    """Build an ORDER BY clause supporting an optional secondary tie-breaker."""
+    primary_order = "ASC" if sort_dir.upper() == "ASC" else "DESC"
+    clauses = [f"{_sort_expr(sort_by, default_col)} {primary_order}"]
+
+    if (
+        secondary_sort_by
+        and secondary_sort_by != sort_by
+        and (secondary_sort_by in _SORTABLE_FIELDS or secondary_sort_by in _SORT_EXPRESSIONS)
+    ):
+        sec_order = "ASC" if secondary_sort_dir.upper() == "ASC" else "DESC"
+        if secondary_sort_by == "drive_minutes":
+            # Put jobs with unknown drive time after known ones when tie-breaking.
+            null_sentinel = 999999 if sec_order == "ASC" else -1
+            clauses.append(f"COALESCE(dt.minutes, {null_sentinel}) {sec_order}")
+        else:
+            clauses.append(f"{_sort_expr(secondary_sort_by, default_col)} {sec_order}")
+
+    return ", ".join(clauses)
+
+
 def _sanitize_field_name(name: str) -> str:
     return _FIELD_NAME_MAP.get(name, name)
 
@@ -2282,6 +2317,7 @@ class DatabaseManager:
         selected_filter: str = "",
         scope: str = "local",
         max_drive_minutes: int | None = None,
+        min_drive_minutes: int | None = None,
         potentially_remote_filter: str = "",
         include_expired: bool = True,
     ) -> list[tuple[str, int]]:
@@ -2306,6 +2342,10 @@ class DatabaseManager:
         if max_drive_minutes is not None:
             conditions.append("(dt.minutes IS NULL OR dt.minutes <= ?)")
             params.append(max_drive_minutes)
+
+        if min_drive_minutes is not None:
+            conditions.append("dt.minutes >= ?")
+            params.append(min_drive_minutes)
 
         if min_match is not None:
             conditions.append("j.cv_match_score >= ?")
@@ -2416,7 +2456,7 @@ class DatabaseManager:
         joins: list[str] = []
         if cl_ready:
             joins.append("LEFT JOIN cover_letters cl ON j.job_id = cl.job_id AND cl.generation_status = 1")
-        if max_drive_minutes is not None:
+        if max_drive_minutes is not None or min_drive_minutes is not None:
             joins.append("LEFT JOIN drive_times dt ON dt.city_key = j.location_key")
         join = (" " + " ".join(joins)) if joins else ""
         limit_clause = f" LIMIT {int(limit)}" if limit is not None else ""
@@ -2457,18 +2497,19 @@ class DatabaseManager:
         language_filter: str = "",
         scope: str = "local",
         potentially_remote_filter: str = "",
+        secondary_sort_by: str | None = None,
+        secondary_sort_dir: str = "asc",
     ) -> tuple[list[SelectedJobRow], int]:
         """Return paginated AI-selected jobs with optional filters.
 
         Returns (rows, total_count).  description is omitted from list rows
         (fetched only in get_selected_job) to keep the response small.
         """
-        if sort_by in _SORT_EXPRESSIONS:
-            sort_expr = _SORT_EXPRESSIONS[sort_by]
-        else:
-            sort_col = sort_by if sort_by in _SORTABLE_FIELDS else "cv_match_score"
-            sort_expr = f"j.{sort_col}"
-        sort_order = "ASC" if sort_dir.upper() == "ASC" else "DESC"
+        order_by = _build_order_by(
+            sort_by, sort_dir, "cv_match_score",
+            secondary_sort_by=secondary_sort_by,
+            secondary_sort_dir=secondary_sort_dir,
+        )
 
         conditions: list[str] = ["j.is_selected = 1", "j.search_scope = ?"]
         params: list = [scope]
@@ -2602,7 +2643,7 @@ class DatabaseManager:
                 {cl_join}
                 LEFT JOIN drive_times dt ON dt.city_key = j.location_key
                 WHERE {where}
-                ORDER BY {sort_expr} {sort_order}
+                ORDER BY {order_by}
                 LIMIT ? OFFSET ?
             """, params + [limit, offset])
             return [SelectedJobRow(**dict(row)) for row in cur.fetchall()], total
@@ -2696,18 +2737,21 @@ class DatabaseManager:
         selected_filter: str = "",
         scope: str = "local",
         max_drive_minutes: int | None = None,
+        min_drive_minutes: int | None = None,
         potentially_remote_filter: str = "",
         include_expired: bool = True,
+        secondary_sort_by: str | None = None,
+        secondary_sort_dir: str = "asc",
     ) -> tuple[list[SelectedJobRow], int]:
         """Return paginated scraped jobs (selected or not) with optional filters.
 
         Returns (rows, total_count).  description is omitted from list rows.
         """
-        if sort_by in _SORT_EXPRESSIONS:
-            sort_expr = _SORT_EXPRESSIONS[sort_by]
-        else:
-            sort_expr = f"j.{sort_by if sort_by in _SORTABLE_FIELDS else 'listedAt'}"
-        sort_order = "ASC" if sort_dir.upper() == "ASC" else "DESC"
+        order_by = _build_order_by(
+            sort_by, sort_dir, "listedAt",
+            secondary_sort_by=secondary_sort_by,
+            secondary_sort_dir=secondary_sort_dir,
+        )
 
         conditions: list[str] = ["j.scraped = 1"]
         params: list = []
@@ -2718,6 +2762,10 @@ class DatabaseManager:
         if max_drive_minutes is not None:
             conditions.append("(dt.minutes IS NULL OR dt.minutes <= ?)")
             params.append(max_drive_minutes)
+
+        if min_drive_minutes is not None:
+            conditions.append("dt.minutes >= ?")
+            params.append(min_drive_minutes)
 
         if min_match is not None:
             conditions.append("j.cv_match_score >= ?")
@@ -2829,7 +2877,11 @@ class DatabaseManager:
         with self._cursor() as cur:
             cl_join = "LEFT JOIN cover_letters cl ON j.job_id = cl.job_id AND cl.generation_status = 1"
             count_join = cl_join if cl_ready else ""
-            dt_join = "LEFT JOIN drive_times dt ON dt.city_key = j.location_key" if max_drive_minutes is not None else ""
+            dt_join = (
+                "LEFT JOIN drive_times dt ON dt.city_key = j.location_key"
+                if (max_drive_minutes is not None or min_drive_minutes is not None)
+                else ""
+            )
             cur.execute(f"""
                 SELECT COUNT(*) FROM jobs j
                 {count_join}
@@ -2864,7 +2916,7 @@ class DatabaseManager:
                 {cl_join}
                 LEFT JOIN drive_times dt ON dt.city_key = j.location_key
                 WHERE {where}
-                ORDER BY {sort_expr} {sort_order}
+                ORDER BY {order_by}
                 LIMIT ? OFFSET ?
             """, params + [limit, offset])
             return [SelectedJobRow(**dict(row)) for row in cur.fetchall()], total
