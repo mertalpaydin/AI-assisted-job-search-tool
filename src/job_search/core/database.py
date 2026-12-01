@@ -202,7 +202,7 @@ CREATE TABLE IF NOT EXISTS ignored_jobs (
 # Marker for "show only jobs rejected by this exact rule" in the jobs list.
 PREFILTER_REASON_PREFIX = "reason:"
 
-APPLICATION_STATUSES = ("applied", "skipped", "expired")
+APPLICATION_STATUSES = ("to_apply", "applied", "skipped", "expired")
 
 
 # Screening archetypes, mirroring the role families in config/prompts.yaml.
@@ -2054,7 +2054,7 @@ class DatabaseManager:
                 SELECT COUNT(*) FROM jobs j
                 LEFT JOIN cover_letters cl ON j.job_id = cl.job_id
                 WHERE {cl_pending_where}
-                  AND cl.id IS NULL AND (j.application_status IS NULL OR j.application_status = '') {where_date}
+                  AND cl.id IS NULL AND (j.application_status IS NULL OR j.application_status = '' OR j.application_status = 'to_apply') {where_date}
             """)
             cl_pending = cur.fetchone()[0] or 0
 
@@ -2098,7 +2098,7 @@ class DatabaseManager:
             cur.execute(f"""
                 SELECT COUNT(*) FROM jobs j
                 JOIN cover_letters cl ON j.job_id = cl.job_id
-                WHERE j.is_selected = 1 AND cl.generation_status = 1 AND (j.application_status IS NULL OR j.application_status = '') {where_date}
+                WHERE j.is_selected = 1 AND cl.generation_status = 1 AND (j.application_status IS NULL OR j.application_status = '' OR j.application_status = 'to_apply') {where_date}
             """)
             ready_to_apply = cur.fetchone()[0] or 0
 
@@ -2210,10 +2210,25 @@ class DatabaseManager:
     def set_cl_approval(self, job_id: int, approved: int | None) -> None:
         """Set user_cl_approved: 1=approved for CL, 0=rejected by user, None=clear."""
         with self._cursor() as cur:
-            cur.execute(
-                "UPDATE jobs SET user_cl_approved = ? WHERE job_id = ?",
-                (approved, job_id),
-            )
+            if approved == 1:
+                cur.execute(
+                    "UPDATE jobs SET user_cl_approved = 1, "
+                    "application_status = CASE WHEN application_status IS NULL OR application_status = '' "
+                    "THEN 'to_apply' ELSE application_status END WHERE job_id = ?",
+                    (job_id,),
+                )
+            elif approved is None:
+                cur.execute(
+                    "UPDATE jobs SET user_cl_approved = NULL, "
+                    "application_status = CASE WHEN application_status = 'to_apply' "
+                    "THEN NULL ELSE application_status END WHERE job_id = ?",
+                    (job_id,),
+                )
+            else:
+                cur.execute(
+                    "UPDATE jobs SET user_cl_approved = ? WHERE job_id = ?",
+                    (approved, job_id),
+                )
 
     def mark_application_status_batch(self, job_ids: list[int], status: str | None) -> None:
         if not job_ids:
@@ -2237,10 +2252,25 @@ class DatabaseManager:
             return
         placeholders = ",".join("?" for _ in job_ids)
         with self._cursor() as cur:
-            cur.execute(
-                f"UPDATE jobs SET user_cl_approved = ? WHERE job_id IN ({placeholders})",
-                [approved] + list(job_ids),
-            )
+            if approved == 1:
+                cur.execute(
+                    f"UPDATE jobs SET user_cl_approved = 1, "
+                    f"application_status = CASE WHEN application_status IS NULL OR application_status = '' "
+                    f"THEN 'to_apply' ELSE application_status END WHERE job_id IN ({placeholders})",
+                    list(job_ids),
+                )
+            elif approved is None:
+                cur.execute(
+                    f"UPDATE jobs SET user_cl_approved = NULL, "
+                    f"application_status = CASE WHEN application_status = 'to_apply' "
+                    f"THEN NULL ELSE application_status END WHERE job_id IN ({placeholders})",
+                    list(job_ids),
+                )
+            else:
+                cur.execute(
+                    f"UPDATE jobs SET user_cl_approved = ? WHERE job_id IN ({placeholders})",
+                    [approved] + list(job_ids),
+                )
 
     def get_jobs_pending_cl_approval(self, days: int | None = None) -> list[SelectedJobRow]:
         """Jobs screened-and-selected with no approval decision yet (for user_approval mode).
@@ -3167,7 +3197,7 @@ class DatabaseManager:
         clause = CLEAN_ORDERS.get(order, CLEAN_ORDERS["newest"])
 
         conditions = [
-            "application_status IS NULL",
+            "(application_status IS NULL OR application_status = 'to_apply')",
             f"(last_cleaned_at IS NULL OR last_cleaned_at < datetime('now', '-{int(min_clean_interval_days)} days'))",
         ]
         if clause.only_selected:

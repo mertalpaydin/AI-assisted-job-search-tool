@@ -295,3 +295,50 @@ def test_the_order_reaches_the_sweep(tmp_path):
     db.get_pending_jobs_for_cleaner = _spy
     cleaner.clean_pending_jobs(order="oldest")
     assert seen[:2] == [1, 2]
+
+
+def test_not_currently_accepting_applications_is_expired(tmp_path, monkeypatch):
+    import job_search.cleaner.cleaner as cleaner_mod
+
+    monkeypatch.setattr(cleaner_mod.time, "sleep", lambda *_: None)
+    db = _db_with_jobs(tmp_path, 1)
+    session = MagicMock()
+
+    def _get(url, **kwargs):
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.url = url
+        resp.headers = {}
+        if "jobs-guest" in url:
+            resp.text = "<div>Open job posting</div>"
+        else:
+            resp.text = '<p class="closed">Not currently accepting applications</p>'
+        return resp
+
+    session.get.side_effect = _get
+    cleaner = JobCleaner(db, session=session)
+    assert cleaner.is_job_expired(1000) is True
+
+
+def test_cl_approval_sets_to_apply_and_cleaner_includes_it(tmp_path):
+    db = DatabaseManager(str(tmp_path / "t.db"))
+    _job_aged(db, 1, days_old=10)
+    db.update_job_details(1, {"title": "Engineer"})
+
+    db.set_cl_approval(1, 1)
+    job = db.get_selected_job(1)
+    assert job is not None and job.application_status == "to_apply"
+
+    # Pending filter excludes 'to_apply'; 'to_apply' filter includes it
+    _, pending_total = db.get_all_jobs(status="pending", scope="local")
+    _, to_apply_total = db.get_all_jobs(status="to_apply", scope="local")
+    assert pending_total == 0
+    assert to_apply_total == 1
+
+    # Cleaner still checks 'to_apply' jobs
+    ids = [j["job_id"] for j in db.get_pending_jobs_for_cleaner()]
+    assert ids == [1]
+
+    # Clearing approval returns 'to_apply' back to pending
+    db.set_cl_approval(1, None)
+    assert db.get_selected_job(1).application_status is None

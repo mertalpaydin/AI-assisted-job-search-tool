@@ -845,6 +845,7 @@
           {% set st = job.application_status %}
           {% if job.prefilter_reason %}<span class="badge bg-dark text-warning border border-warning-subtle status-badge"
                 title="Never reached screening: {{ job.prefilter_reason }}">prefiltered</span>
+          {% elif st == "to_apply" %}<span class="badge bg-warning text-dark status-badge">to apply</span>
           {% elif st == "applied" %}<span class="badge bg-primary status-badge">applied</span>
           {% elif st == "interviewing" %}<span class="badge bg-info text-dark status-badge">interviewing</span>
           {% elif st == "offered" %}<span class="badge bg-success status-badge">offered</span>

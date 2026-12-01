@@ -91,6 +91,8 @@ class JobCleaner:
 
         closed_keywords = (
             "no longer accepting applications",
+            "not currently accepting applications",
+            "not accepting applications",
             "closed-job",
             "job-closed",
             "closed-job__flavor--closed",
