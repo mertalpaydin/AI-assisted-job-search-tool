@@ -629,23 +629,31 @@ def _build_order_by(
     default_col: str,
     secondary_sort_by: str | None = None,
     secondary_sort_dir: str = "asc",
+    tertiary_sort_by: str | None = None,
+    tertiary_sort_dir: str = "desc",
 ) -> str:
-    """Build an ORDER BY clause supporting an optional secondary tie-breaker."""
+    """Build an ORDER BY clause supporting optional secondary and tertiary tie-breakers."""
     primary_order = "ASC" if sort_dir.upper() == "ASC" else "DESC"
     clauses = [f"{_sort_expr(sort_by, default_col)} {primary_order}"]
+    seen = {sort_by}
 
-    if (
-        secondary_sort_by
-        and secondary_sort_by != sort_by
-        and (secondary_sort_by in _SORTABLE_FIELDS or secondary_sort_by in _SORT_EXPRESSIONS)
+    for extra_by, extra_dir in (
+        (secondary_sort_by, secondary_sort_dir),
+        (tertiary_sort_by, tertiary_sort_dir),
     ):
-        sec_order = "ASC" if secondary_sort_dir.upper() == "ASC" else "DESC"
-        if secondary_sort_by == "drive_minutes":
-            # Put jobs with unknown drive time after known ones when tie-breaking.
-            null_sentinel = 999999 if sec_order == "ASC" else -1
-            clauses.append(f"COALESCE(dt.minutes, {null_sentinel}) {sec_order}")
-        else:
-            clauses.append(f"{_sort_expr(secondary_sort_by, default_col)} {sec_order}")
+        if (
+            extra_by
+            and extra_by not in seen
+            and (extra_by in _SORTABLE_FIELDS or extra_by in _SORT_EXPRESSIONS)
+        ):
+            seen.add(extra_by)
+            order = "ASC" if extra_dir.upper() == "ASC" else "DESC"
+            if extra_by == "drive_minutes":
+                # Put jobs with unknown drive time after known ones when tie-breaking.
+                null_sentinel = 999999 if order == "ASC" else -1
+                clauses.append(f"COALESCE(dt.minutes, {null_sentinel}) {order}")
+            else:
+                clauses.append(f"{_sort_expr(extra_by, default_col)} {order}")
 
     return ", ".join(clauses)
 
@@ -2529,6 +2537,8 @@ class DatabaseManager:
         potentially_remote_filter: str = "",
         secondary_sort_by: str | None = None,
         secondary_sort_dir: str = "asc",
+        tertiary_sort_by: str | None = None,
+        tertiary_sort_dir: str = "desc",
     ) -> tuple[list[SelectedJobRow], int]:
         """Return paginated AI-selected jobs with optional filters.
 
@@ -2539,6 +2549,8 @@ class DatabaseManager:
             sort_by, sort_dir, "cv_match_score",
             secondary_sort_by=secondary_sort_by,
             secondary_sort_dir=secondary_sort_dir,
+            tertiary_sort_by=tertiary_sort_by,
+            tertiary_sort_dir=tertiary_sort_dir,
         )
 
         conditions: list[str] = ["j.is_selected = 1", "j.search_scope = ?"]
@@ -2772,6 +2784,8 @@ class DatabaseManager:
         include_expired: bool = True,
         secondary_sort_by: str | None = None,
         secondary_sort_dir: str = "asc",
+        tertiary_sort_by: str | None = None,
+        tertiary_sort_dir: str = "desc",
     ) -> tuple[list[SelectedJobRow], int]:
         """Return paginated scraped jobs (selected or not) with optional filters.
 
@@ -2781,6 +2795,8 @@ class DatabaseManager:
             sort_by, sort_dir, "listedAt",
             secondary_sort_by=secondary_sort_by,
             secondary_sort_dir=secondary_sort_dir,
+            tertiary_sort_by=tertiary_sort_by,
+            tertiary_sort_dir=tertiary_sort_dir,
         )
 
         conditions: list[str] = ["j.scraped = 1"]

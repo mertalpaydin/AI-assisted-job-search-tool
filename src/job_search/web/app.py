@@ -337,14 +337,23 @@ def _parse_drive_hours(param: str) -> int | None:
     return int(val * 60)
 
 
+def _get_sort_params() -> tuple[str, str, str, str, str, str]:
+    """Return (sort1, dir1, sort2, dir2, sort3, dir3) from query args."""
+    return (
+        request.args.get("sort", "created_at"),
+        request.args.get("dir", "desc"),
+        request.args.get("sort2", "").strip(),
+        request.args.get("dir2", "asc").strip(),
+        request.args.get("sort3", "").strip(),
+        request.args.get("dir3", "desc").strip(),
+    )
+
+
 @app.route("/jobs")
 def jobs():
     db = get_db()
     status_filter  = request.args.get("status", "")
-    sort_by        = request.args.get("sort", "created_at")
-    sort_dir       = request.args.get("dir", "desc")
-    sort2          = request.args.get("sort2", "").strip()
-    dir2           = request.args.get("dir2", "asc").strip()
+    sort_by, sort_dir, sort2, dir2, sort3, dir3 = _get_sort_params()
     search         = request.args.get("search", "").strip()
     remote_filter  = request.args.get("remote", "")   # "1" remote-only, "-1" hide-remote
     potentially_remote_filter = request.args.get("pr", request.args.get("pot_remote", "")).strip()
@@ -409,6 +418,8 @@ def jobs():
         language_filter=language_filter,
         secondary_sort_by=sort2 or None,
         secondary_sort_dir=dir2,
+        tertiary_sort_by=sort3 or None,
+        tertiary_sort_dir=dir3,
     )
     total_pages = max(1, (total + _PAGE_SIZE - 1) // _PAGE_SIZE)
     distinct_keywords = db.get_distinct_keywords()
@@ -418,6 +429,7 @@ def jobs():
         statuses=APPLICATION_STATUSES, show_all=False,
         current_sort=sort_by, current_dir=sort_dir,
         current_sort2=sort2, current_dir2=dir2,
+        current_sort3=sort3, current_dir3=dir3,
         cl_mode=get_cl_mode(),
         search_query=search,
         remote_filter=remote_filter, cl_filter=cl_filter,
@@ -472,10 +484,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
     status_filter  = request.args.get("status", "")
     inc_exp        = request.args.get("inc_exp", "").strip()
     include_expired = True if status_filter else (inc_exp == "1")
-    sort_by        = request.args.get("sort", "created_at")
-    sort_dir       = request.args.get("dir", "desc")
-    sort2          = request.args.get("sort2", "").strip()
-    dir2           = request.args.get("dir2", "asc").strip()
+    sort_by, sort_dir, sort2, dir2, sort3, dir3 = _get_sort_params()
     search         = request.args.get("search", "").strip()
     remote_filter  = request.args.get("remote", "")
     potentially_remote_filter = request.args.get("pr", request.args.get("pot_remote", "")).strip()
@@ -531,6 +540,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
     job_list, total = db.get_all_jobs(
         sort_by=sort_by, sort_dir=sort_dir,
         secondary_sort_by=sort2 or None, secondary_sort_dir=dir2,
+        tertiary_sort_by=sort3 or None, tertiary_sort_dir=dir3,
         search=search, status=status_filter,
         remote_filter=remote_filter,
         potentially_remote_filter=potentially_remote_filter,
@@ -567,6 +577,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
         base_url=base_url, page_title=page_title,
         current_sort=sort_by, current_dir=sort_dir,
         current_sort2=sort2, current_dir2=dir2,
+        current_sort3=sort3, current_dir3=dir3,
         cl_mode=get_cl_mode(),
         search_query=search,
         remote_filter=remote_filter, cl_filter=cl_filter,
@@ -604,10 +615,7 @@ def jobs_unscreened():
     max_drive_val = _parse_drive_hours(max_drive_param)
     min_drive_val = _parse_drive_hours(min_drive_param)
     status_filter  = request.args.get("status", "")
-    sort_by        = request.args.get("sort", "created_at")
-    sort_dir       = request.args.get("dir", "desc")
-    sort2          = request.args.get("sort2", "").strip()
-    dir2           = request.args.get("dir2", "asc").strip()
+    sort_by, sort_dir, sort2, dir2, sort3, dir3 = _get_sort_params()
     search         = request.args.get("search", "").strip()
     remote_filter  = request.args.get("remote", "")
     potentially_remote_filter = request.args.get("pr", request.args.get("pot_remote", "")).strip()
@@ -661,6 +669,7 @@ def jobs_unscreened():
     job_list, total = db.get_all_jobs(
         sort_by=sort_by, sort_dir=sort_dir,
         secondary_sort_by=sort2 or None, secondary_sort_dir=dir2,
+        tertiary_sort_by=sort3 or None, tertiary_sort_dir=dir3,
         search=search, status=status_filter,
         remote_filter=remote_filter,
         potentially_remote_filter=potentially_remote_filter,
@@ -695,6 +704,7 @@ def jobs_unscreened():
         search_area=scope, search_area_names=_search_area_names(),
         current_sort=sort_by, current_dir=sort_dir,
         current_sort2=sort2, current_dir2=dir2,
+        current_sort3=sort3, current_dir3=dir3,
         cl_mode=get_cl_mode(),
         search_query=search,
         remote_filter=remote_filter, cl_filter=cl_filter,

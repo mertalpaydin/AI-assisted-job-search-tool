@@ -7,6 +7,7 @@
 #}
 {% macro page_url(p=page, s=current_sort, d=current_dir,
                   s2=current_sort2|default(''), d2=current_dir2|default('asc'),
+                  s3=current_sort3|default(''), d3=current_dir3|default('desc'),
                   st=status_filter, sq=search_query,
                   rm=remote_filter, cl=cl_filter,
                   df=date_from, dt=date_to, ex=exclude_companies,
@@ -18,6 +19,7 @@
                   ie=include_expired) -%}
   {{ base_url if base_url else ("/jobs/all" if show_all else "/jobs") }}?page={{ p }}&sort={{ s }}&dir={{ d }}
   {%- if s2 %}&sort2={{ s2 }}&dir2={{ d2 }}{% endif %}
+  {%- if s3 %}&sort3={{ s3 }}&dir3={{ d3 }}{% endif %}
   {%- if st %}&status={{ st }}{% endif %}
   {%- if ie %}&inc_exp={{ ie }}{% endif %}
   {%- if sq %}&search={{ sq | urlencode }}{% endif %}
@@ -45,13 +47,15 @@
 
 {% macro sort_link(field, label) %}
   {% set next_dir = "asc" if (current_sort == field and current_dir == "desc") else "desc" %}
-  <a href="{{ page_url(p=1, s=field, d=next_dir, s2='') }}"
+  <a href="{{ page_url(p=1, s=field, d=next_dir, s2='', s3='') }}"
      class="text-decoration-none {% if current_sort == field %}fw-bold text-light{% else %}text-secondary{% endif %}">
     {{ label }}
     {% if current_sort == field %}
       <i class="bi bi-caret-{{ 'up' if current_dir == 'asc' else 'down' }}-fill ms-1" style="font-size:0.7rem"></i>
     {% elif current_sort2|default('') == field %}
       <span class="badge bg-primary ms-1" style="font-size:0.6rem" title="Secondary sort">2nd {{ '↑' if current_dir2|default('asc') == 'asc' else '↓' }}</span>
+    {% elif current_sort3|default('') == field %}
+      <span class="badge bg-info text-dark ms-1" style="font-size:0.6rem" title="Tertiary sort">3rd {{ '↑' if current_dir3|default('desc') == 'asc' else '↓' }}</span>
     {% endif %}
   </a>
 {% endmacro %}
@@ -64,7 +68,7 @@
     {{ page_title if page_title else ("All Scraped Jobs" if show_all else "Selected Jobs") }}
     <span class="badge bg-secondary ms-2">{{ total }}</span>
   </h4>
-  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or min_drive|default('') or current_sort2|default('') or (search_area and (search_area != 'all' if not is_unscreened else search_area != 'local')) or include_expired %}
+  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or min_drive|default('') or current_sort2|default('') or current_sort3|default('') or (search_area and (search_area != 'all' if not is_unscreened else search_area != 'local')) or include_expired %}
   <a href="{{ current_base }}" class="btn btn-sm btn-outline-secondary">
     <i class="bi bi-x me-1"></i>Clear all filters
   </a>
@@ -152,13 +156,80 @@
     {% endif %}
   </div>
 
-  {% set is_match_drive = (current_sort == 'cv_match_score' and current_dir == 'desc' and current_sort2|default('') == 'drive_minutes' and current_dir2|default('asc') == 'asc') %}
-  <a href="{{ page_url(p=1, s='cv_match_score', d='desc', s2='' if is_match_drive else 'drive_minutes', d2='asc') }}"
+  {% set is_match_drive = (current_sort == 'cv_match_score' and current_dir == 'desc' and current_sort2|default('') == 'drive_minutes' and current_dir2|default('asc') == 'asc' and current_sort3|default('') == 'created_at' and current_dir3|default('desc') == 'desc') %}
+  <a href="{{ page_url(p=1, s='cv_match_score', d='desc', s2='' if is_match_drive else 'drive_minutes', d2='asc', s3='' if is_match_drive else 'created_at', d3='desc') }}"
      class="btn btn-sm {{ 'btn-primary' if is_match_drive else 'btn-outline-primary' }}"
-     title="Sort by highest match score, then lowest commute time">
-    <i class="bi bi-sort-down me-1"></i>Match &darr; + Drive &uarr;
+     title="Sort by highest match score, then lowest commute time, then newest scrape date">
+    <i class="bi bi-sort-down me-1"></i>Match &darr; + Drive &uarr; + Newest &darr;
   </a>
   {% endif %}
+
+  {# Multi-level Sort builder dropdown #}
+  {% set sort_options = [
+    ("cv_match_score", "Match Score"),
+    ("created_at", "Scrape Date"),
+    ("listedAt", "Listed Date"),
+    ("title", "Job Title"),
+    ("formattedLocation", "Location"),
+    ("archetype", "Family"),
+    ("german_requirement_level", "German"),
+  ] + ([("drive_minutes", "Drive Time")] if show_drive else []) %}
+  <div class="dropdown">
+    <button class="btn btn-sm {{ 'btn-primary' if (current_sort2|default('') or current_sort3|default('')) else 'btn-outline-secondary' }} dropdown-toggle"
+            type="button" id="sortDropdownBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+      <i class="bi bi-arrow-down-up me-1"></i>Sort
+    </button>
+    <div class="dropdown-menu p-3 shadow" style="min-width: 310px;" aria-labelledby="sortDropdownBtn">
+      <div class="mb-2">
+        <label class="form-label small fw-semibold mb-1">1st Sort</label>
+        <div class="d-flex gap-1">
+          <select id="sort1-field" class="form-select form-select-sm">
+            {% for val, lbl in sort_options %}
+            <option value="{{ val }}" {% if current_sort == val %}selected{% endif %}>{{ lbl }}</option>
+            {% endfor %}
+          </select>
+          <select id="sort1-dir" class="form-select form-select-sm" style="width: 110px;">
+            <option value="desc" {% if current_dir == 'desc' %}selected{% endif %}>Desc ↓</option>
+            <option value="asc" {% if current_dir == 'asc' %}selected{% endif %}>Asc ↑</option>
+          </select>
+        </div>
+      </div>
+      <div class="mb-2">
+        <label class="form-label small fw-semibold mb-1">2nd Sort (optional)</label>
+        <div class="d-flex gap-1">
+          <select id="sort2-field" class="form-select form-select-sm">
+            <option value="">— None —</option>
+            {% for val, lbl in sort_options %}
+            <option value="{{ val }}" {% if current_sort2|default('') == val %}selected{% endif %}>{{ lbl }}</option>
+            {% endfor %}
+          </select>
+          <select id="sort2-dir" class="form-select form-select-sm" style="width: 110px;">
+            <option value="asc" {% if current_dir2|default('asc') == 'asc' %}selected{% endif %}>Asc ↑</option>
+            <option value="desc" {% if current_dir2|default('asc') == 'desc' %}selected{% endif %}>Desc ↓</option>
+          </select>
+        </div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label small fw-semibold mb-1">3rd Sort (optional)</label>
+        <div class="d-flex gap-1">
+          <select id="sort3-field" class="form-select form-select-sm">
+            <option value="">— None —</option>
+            {% for val, lbl in sort_options %}
+            <option value="{{ val }}" {% if current_sort3|default('') == val %}selected{% endif %}>{{ lbl }}</option>
+            {% endfor %}
+          </select>
+          <select id="sort3-dir" class="form-select form-select-sm" style="width: 110px;">
+            <option value="desc" {% if current_dir3|default('desc') == 'desc' %}selected{% endif %}>Desc ↓</option>
+            <option value="asc" {% if current_dir3|default('desc') == 'asc' %}selected{% endif %}>Asc ↑</option>
+          </select>
+        </div>
+      </div>
+      <div class="d-flex justify-content-between gap-2">
+        <button type="button" id="sort-reset-btn" class="btn btn-sm btn-outline-secondary">Reset</button>
+        <button type="button" id="sort-apply-btn" class="btn btn-sm btn-primary">Apply Sort</button>
+      </div>
+    </div>
+  </div>
 
   {# CL ready toggle #}
   {% if cl_filter %}
@@ -1012,6 +1083,42 @@
       });
     }
   });
+
+  // Multi-level Sort builder
+  const sortApplyBtn = document.getElementById('sort-apply-btn');
+  const sortResetBtn = document.getElementById('sort-reset-btn');
+  if (sortApplyBtn) {
+    sortApplyBtn.addEventListener('click', function() {
+      const url = new URL(window.location.href);
+      const s1 = document.getElementById('sort1-field').value;
+      const d1 = document.getElementById('sort1-dir').value;
+      const s2 = document.getElementById('sort2-field').value;
+      const d2 = document.getElementById('sort2-dir').value;
+      const s3 = document.getElementById('sort3-field').value;
+      const d3 = document.getElementById('sort3-dir').value;
+      url.searchParams.set('sort', s1);
+      url.searchParams.set('dir', d1);
+      if (s2) { url.searchParams.set('sort2', s2); url.searchParams.set('dir2', d2); }
+      else    { url.searchParams.delete('sort2'); url.searchParams.delete('dir2'); }
+      if (s3) { url.searchParams.set('sort3', s3); url.searchParams.set('dir3', d3); }
+      else    { url.searchParams.delete('sort3'); url.searchParams.delete('dir3'); }
+      url.searchParams.delete('page');
+      window.location.href = url.toString();
+    });
+  }
+  if (sortResetBtn) {
+    sortResetBtn.addEventListener('click', function() {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('sort');
+      url.searchParams.delete('dir');
+      url.searchParams.delete('sort2');
+      url.searchParams.delete('dir2');
+      url.searchParams.delete('sort3');
+      url.searchParams.delete('dir3');
+      url.searchParams.delete('page');
+      window.location.href = url.toString();
+    });
+  }
 
   // Date pickers: navigate immediately on change
   if (scrapedFrom) {

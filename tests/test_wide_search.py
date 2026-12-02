@@ -402,6 +402,20 @@ class TestWideWeb:
 
         html = client.get("/wide?sort=cv_match_score&dir=desc&sort2=drive_minutes&dir2=asc").get_data(as_text=True)
         assert html.index("Close High Match") < html.index("Far High Match") < html.index("Unknown Drive High Match") < html.index("Close Lower Match")
+        assert 'id="sortDropdownBtn"' in html
+
+    def test_triple_sort_match_drive_newest(self, db, client) -> None:
+        _scraped(db, 741, "wide", title="Older Tie", location="Mainz, Rhineland-Palatinate, Germany")
+        _scraped(db, 742, "wide", title="Newer Tie", location="Mainz, Rhineland-Palatinate, Germany")
+        db.upsert_drive_time("mainz|rhineland-palatinate", "Mainz", 50)
+        with db._cursor() as cur:
+            cur.execute("UPDATE jobs SET cv_match_score = 0.90, created_at = '2026-11-01 10:00:00' WHERE job_id = 741")
+            cur.execute("UPDATE jobs SET cv_match_score = 0.90, created_at = '2026-11-20 10:00:00' WHERE job_id = 742")
+
+        html = client.get(
+            "/wide?sort=cv_match_score&dir=desc&sort2=drive_minutes&dir2=asc&sort3=created_at&dir3=desc"
+        ).get_data(as_text=True)
+        assert html.index("Newer Tie") < html.index("Older Tie")
 
     def test_import_into_wide_scope(self, db, client) -> None:
         resp = client.post("/jobs/import", data={"job_ids": "4411863756", "scope": "wide"})
