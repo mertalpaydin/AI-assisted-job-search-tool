@@ -837,3 +837,20 @@ def test_tagline_persistence_and_no_recompile_reversion(client, db) -> None:
         if test_pdf.exists():
             test_pdf.unlink(missing_ok=True)
 
+
+def test_to_apply_status_filter_and_cl_approve(client, db):
+    """Status filter bar includes To Apply, and CL approval moves pending jobs to to_apply."""
+    db.insert_job(991001, keyword="engineer", location_id="101282230")
+    db.update_job_details(991001, {"title": "CL Queue Role", "company_name": "Acme"})
+
+    html = client.get("/jobs/all").get_data(as_text=True)
+    assert "status=to_apply" in html
+    assert "To Apply" in html
+
+    resp = client.post("/jobs/991001/cl-approve", data={"show_all": "1"})
+    assert resp.status_code == 302
+    job = db.get_selected_job(991001)
+    assert job is not None
+    assert job.user_cl_approved == 1
+    assert job.application_status == "to_apply"
+
