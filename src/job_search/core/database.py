@@ -612,6 +612,7 @@ def is_potentially_remote(title: str | None, description: str | None) -> bool:
 # Sort keys that are not plain jobs columns, mapped to their SQL expression.
 _SORT_EXPRESSIONS: dict[str, str] = {
     "drive_minutes": "COALESCE(dt.minutes, 0)",
+    "created_at": "DATE(j.created_at)",
 }
 
 
@@ -2346,6 +2347,7 @@ class DatabaseManager:
         company_search: str = "",
         limit: int | None = None,
         min_match: float | None = None,
+        max_match: float | None = None,
         apply_type: str = "",
         archetype_filter: str = "",
         prefilter_filter: str = "",
@@ -2388,6 +2390,10 @@ class DatabaseManager:
         if min_match is not None:
             conditions.append("j.cv_match_score >= ?")
             params.append(min_match)
+
+        if max_match is not None:
+            conditions.append("j.cv_match_score <= ?")
+            params.append(max_match)
 
         if company_search:
             conditions.append("lower_u(j.company_name) LIKE ?")
@@ -2528,6 +2534,7 @@ class DatabaseManager:
         keyword_filter: str = "",
         german_filter: str = "",
         min_match: float | None = None,
+        max_match: float | None = None,
         apply_type: str = "",
         archetype_filter: str = "",
         prefilter_filter: str = "",
@@ -2559,6 +2566,10 @@ class DatabaseManager:
         if min_match is not None:
             conditions.append("j.cv_match_score >= ?")
             params.append(min_match)
+
+        if max_match is not None:
+            conditions.append("j.cv_match_score <= ?")
+            params.append(max_match)
 
         if search:
             conditions.append(
@@ -2770,6 +2781,7 @@ class DatabaseManager:
         keyword_filter: str = "",
         german_filter: str = "",
         min_match: float | None = None,
+        max_match: float | None = None,
         apply_type: str = "",
         archetype_filter: str = "",
         prefilter_filter: str = "",
@@ -2816,6 +2828,10 @@ class DatabaseManager:
         if min_match is not None:
             conditions.append("j.cv_match_score >= ?")
             params.append(min_match)
+
+        if max_match is not None:
+            conditions.append("j.cv_match_score <= ?")
+            params.append(max_match)
 
         if search:
             conditions.append(

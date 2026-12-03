@@ -854,3 +854,34 @@ def test_to_apply_status_filter_and_cl_approve(client, db):
     assert job.user_cl_approved == 1
     assert job.application_status == "to_apply"
 
+
+def test_match_score_min_max_filter_across_job_pages(client, db):
+    """Match (%) min/max filter works on /jobs, /jobs/all, and /wide."""
+    for offset, scope in ((0, "local"), (10, "wide")):
+        for jid, score, title in [
+            (992001 + offset, 0.55, "Low Match Role"),
+            (992002 + offset, 0.75, "Mid Match Role"),
+            (992003 + offset, 0.92, "Top Match Role"),
+        ]:
+            db.insert_job(jid, keyword="engineer", location_id="101282230", scope=scope)
+            db.update_job_details(jid, {"title": title, "company_name": "Acme"})
+            with db._cursor() as cur:
+                cur.execute(
+                    "UPDATE jobs SET cv_match_score = ?, is_selected = 1 WHERE job_id = ?",
+                    (score, jid),
+                )
+
+    for base in ("/jobs", "/jobs/all", "/wide"):
+        html_base = client.get(base).get_data(as_text=True)
+        assert 'id="match-min"' in html_base and 'id="match-max"' in html_base
+
+        html_range = client.get(f"{base}?min_match=0.70&max_match=0.85").get_data(as_text=True)
+        assert "Mid Match Role" in html_range
+        assert "Low Match Role" not in html_range
+        assert "Top Match Role" not in html_range
+
+        # Percentage values in query params also work
+        html_pct = client.get(f"{base}?min_match=80").get_data(as_text=True)
+        assert "Top Match Role" in html_pct
+        assert "Mid Match Role" not in html_pct
+

@@ -417,6 +417,18 @@ class TestWideWeb:
         ).get_data(as_text=True)
         assert html.index("Newer Tie") < html.index("Older Tie")
 
+    def test_scrape_date_sort_ignores_time_of_day(self, db, client) -> None:
+        _scraped(db, 751, "wide", title="SameDay Lower Match", location="Mainz, Rhineland-Palatinate, Germany")
+        _scraped(db, 752, "wide", title="SameDay Higher Match", location="Mainz, Rhineland-Palatinate, Germany")
+        with db._cursor() as cur:
+            cur.execute("UPDATE jobs SET cv_match_score = 0.70, created_at = '2026-11-20 22:00:00' WHERE job_id = 751")
+            cur.execute("UPDATE jobs SET cv_match_score = 0.95, created_at = '2026-11-20 08:00:00' WHERE job_id = 752")
+
+        html = client.get(
+            "/wide?sort=created_at&dir=desc&sort2=cv_match_score&dir2=desc"
+        ).get_data(as_text=True)
+        assert html.index("SameDay Higher Match") < html.index("SameDay Lower Match")
+
     def test_import_into_wide_scope(self, db, client) -> None:
         resp = client.post("/jobs/import", data={"job_ids": "4411863756", "scope": "wide"})
         assert resp.status_code == 200

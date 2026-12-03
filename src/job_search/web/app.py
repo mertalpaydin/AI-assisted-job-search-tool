@@ -337,6 +337,26 @@ def _parse_drive_hours(param: str) -> int | None:
     return int(val * 60)
 
 
+def _parse_match_param(param: str) -> float | None:
+    """Parse a match score ('0.8' or '80') into a 0..1 float, or None."""
+    if not param:
+        return None
+    try:
+        val = float(param)
+    except ValueError:
+        return None
+    if val < 0 or val != val:
+        return None
+    return val / 100.0 if val > 1.0 else val
+
+
+def _get_match_params() -> tuple[str, float | None, str, float | None]:
+    """Return (min_param, min_val, max_param, max_val) from query args."""
+    min_p = request.args.get("min_match", "").strip()
+    max_p = request.args.get("max_match", "").strip()
+    return min_p, _parse_match_param(min_p), max_p, _parse_match_param(max_p)
+
+
 def _get_sort_params() -> tuple[str, str, str, str, str, str]:
     """Return (sort1, dir1, sort2, dir2, sort3, dir3) from query args."""
     return (
@@ -369,11 +389,7 @@ def jobs():
     prefilter_filter = request.args.get("prefiltered", "").strip()
     size_filter    = request.args.get("size", "").strip()
     language_filter = request.args.get("lang", "").strip()
-    min_match_param = request.args.get("min_match", "").strip()
-    try:
-        min_match_val = float(min_match_param) if min_match_param else None
-    except ValueError:
-        min_match_val = None
+    min_match_param, min_match_val, max_match_param, max_match_val = _get_match_params()
     page           = _get_page()
     offset         = (page - 1) * _PAGE_SIZE
 
@@ -392,6 +408,7 @@ def jobs():
         keyword_filter=keyword_filter,
         german_filter=german_filter,
         min_match=min_match_val,
+        max_match=max_match_val,
         apply_type=apply_type,
         archetype_filter=archetype_filter,
         prefilter_filter=prefilter_filter,
@@ -411,6 +428,7 @@ def jobs():
         keyword_filter=keyword_filter,
         german_filter=german_filter,
         min_match=min_match_val,
+        max_match=max_match_val,
         apply_type=apply_type,
         archetype_filter=archetype_filter,
         prefilter_filter=prefilter_filter,
@@ -441,6 +459,7 @@ def jobs():
         keyword_filter=keyword_filter,
         german_filter=german_filter,
         min_match=min_match_param,
+        max_match=max_match_param,
         apply_type=apply_type,
         archetype_filter=archetype_filter,
         archetype_counts=db.get_archetype_counts(selected_only=True),
@@ -502,11 +521,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
     screened_filter = request.args.get("screened", "").strip()
     language_filter = request.args.get("lang", "").strip()
     selected_filter = request.args.get("sel", "").strip()
-    min_match_param = request.args.get("min_match", "").strip()
-    try:
-        min_match_val = float(min_match_param) if min_match_param else None
-    except ValueError:
-        min_match_val = None
+    min_match_param, min_match_val, max_match_param, max_match_val = _get_match_params()
     page           = _get_page()
     offset         = (page - 1) * _PAGE_SIZE
 
@@ -525,6 +540,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
         keyword_filter=keyword_filter,
         german_filter=german_filter,
         min_match=min_match_val,
+        max_match=max_match_val,
         apply_type=apply_type,
         archetype_filter=archetype_filter,
         prefilter_filter=prefilter_filter,
@@ -552,6 +568,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
         keyword_filter=keyword_filter,
         german_filter=german_filter,
         min_match=min_match_val,
+        max_match=max_match_val,
         apply_type=apply_type,
         archetype_filter=archetype_filter,
         prefilter_filter=prefilter_filter,
@@ -589,6 +606,7 @@ def _all_jobs_view(scope: str, base_url: str | None = None, page_title: str | No
         keyword_filter=keyword_filter,
         german_filter=german_filter,
         min_match=min_match_param,
+        max_match=max_match_param,
         apply_type=apply_type,
         archetype_filter=archetype_filter,
         archetype_counts=db.get_archetype_counts(selected_only=True),
@@ -632,11 +650,7 @@ def jobs_unscreened():
     size_filter    = request.args.get("size", "").strip()
     screened_filter = "unscreened"
     language_filter = request.args.get("lang", "").strip()
-    min_match_param = request.args.get("min_match", "").strip()
-    try:
-        min_match_val = float(min_match_param) if min_match_param else None
-    except ValueError:
-        min_match_val = None
+    min_match_param, min_match_val, max_match_param, max_match_val = _get_match_params()
     page           = _get_page()
     offset         = (page - 1) * _PAGE_SIZE
 
@@ -655,6 +669,7 @@ def jobs_unscreened():
         keyword_filter=keyword_filter,
         german_filter=german_filter,
         min_match=min_match_val,
+        max_match=max_match_val,
         apply_type=apply_type,
         archetype_filter=archetype_filter,
         prefilter_filter=prefilter_filter,
@@ -681,6 +696,7 @@ def jobs_unscreened():
         keyword_filter=keyword_filter,
         german_filter=german_filter,
         min_match=min_match_val,
+        max_match=max_match_val,
         apply_type=apply_type,
         archetype_filter=archetype_filter,
         prefilter_filter=prefilter_filter,
@@ -716,6 +732,7 @@ def jobs_unscreened():
         keyword_filter=keyword_filter,
         german_filter=german_filter,
         min_match=min_match_param,
+        max_match=max_match_param,
         apply_type=apply_type,
         archetype_filter=archetype_filter,
         archetype_counts=db.get_archetype_counts(selected_only=True),

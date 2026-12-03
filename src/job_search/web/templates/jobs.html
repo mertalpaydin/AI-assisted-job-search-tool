@@ -12,7 +12,7 @@
                   rm=remote_filter, cl=cl_filter,
                   df=date_from, dt=date_to, ex=exclude_companies,
                   inc=include_companies,
-                  kw=keyword_filter, ger=german_filter, mm=min_match, at=apply_type,
+                  kw=keyword_filter, ger=german_filter, mm=min_match, mxm=max_match|default(''), at=apply_type,
                   ar=archetype_filter, pf=prefilter_filter, sz=size_filter,
                   sc=screened_filter, lg=language_filter, sel=selected_filter,
                   md=max_drive, mnd=min_drive|default(''), ar2=search_area, pr=potentially_remote_filter,
@@ -27,6 +27,7 @@
   {%- if pr %}&pr={{ pr }}{% endif %}
   {%- if cl %}&cl_ready=1{% endif %}
   {%- if mm %}&min_match={{ mm }}{% endif %}
+  {%- if mxm %}&max_match={{ mxm }}{% endif %}
   {%- if df %}&date_from={{ df }}{% endif %}
   {%- if dt %}&date_to={{ dt }}{% endif %}
   {%- if kw %}&kw={{ kw | urlencode }}{% endif %}
@@ -68,7 +69,7 @@
     {{ page_title if page_title else ("All Scraped Jobs" if show_all else "Selected Jobs") }}
     <span class="badge bg-secondary ms-2">{{ total }}</span>
   </h4>
-  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or min_drive|default('') or current_sort2|default('') or current_sort3|default('') or (search_area and (search_area != 'all' if not is_unscreened else search_area != 'local')) or include_expired %}
+  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or max_match|default('') or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or min_drive|default('') or current_sort2|default('') or current_sort3|default('') or (search_area and (search_area != 'all' if not is_unscreened else search_area != 'local')) or include_expired %}
   <a href="{{ current_base }}" class="btn btn-sm btn-outline-secondary">
     <i class="bi bi-x me-1"></i>Clear all filters
   </a>
@@ -242,16 +243,23 @@
   </a>
   {% endif %}
 
-  {# High match filter toggle #}
-  {% if min_match == '0.8' %}
-  <a href="{{ page_url(p=1, mm='') }}" class="btn btn-warning btn-sm">
-    <i class="bi bi-star-fill me-1"></i>&ge;80% Match
-  </a>
-  {% else %}
-  <a href="{{ page_url(p=1, mm='0.8') }}" class="btn btn-outline-warning btn-sm">
-    <i class="bi bi-star me-1"></i>&ge;80% Match
-  </a>
-  {% endif %}
+  {# Match score min/max filter (%) #}
+  {% set min_match_pct = ((min_match|float * 100)|round|int if (min_match and min_match|float <= 1.0) else (min_match|float|round|int if min_match else '')) %}
+  {% set max_match_pct = ((max_match|float * 100)|round|int if (max_match|default('') and max_match|float <= 1.0) else (max_match|float|round|int if max_match|default('') else '')) %}
+  <div class="input-group input-group-sm" style="width:auto" aria-label="Match score range (%)">
+    <span class="input-group-text" title="Match score range in %"><i class="bi bi-star me-1"></i>Match (%)</span>
+    <input type="number" id="match-min" class="form-control" style="width:68px"
+           step="5" min="0" max="100" placeholder="Min" value="{{ min_match_pct }}"
+           aria-label="Minimum match percentage" title="Minimum match score (%)">
+    <input type="number" id="match-max" class="form-control" style="width:68px"
+           step="5" min="0" max="100" placeholder="Max" value="{{ max_match_pct }}"
+           aria-label="Maximum match percentage" title="Maximum match score (%)">
+    <button type="button" id="match-filter-apply" class="btn {{ 'btn-warning' if (min_match or max_match|default('')) else 'btn-outline-warning' }}"
+            title="Apply match score filter">Apply</button>
+    {% if min_match or max_match|default('') %}
+    <a href="{{ page_url(p=1, mm='', mxm='') }}" class="btn btn-outline-secondary" title="Clear match score filter">&times;</a>
+    {% endif %}
+  </div>
 
   {# Non-selected filter toggle #}
   {% if show_all and not is_unscreened %}
@@ -1079,6 +1087,41 @@
         if (e.key === 'Enter') {
           e.preventDefault();
           applyDriveFilter();
+        }
+      });
+    }
+  });
+
+  // Match score min/max filter (%)
+  const matchMinInput = document.getElementById('match-min');
+  const matchMaxInput = document.getElementById('match-max');
+  const matchApplyBtn = document.getElementById('match-filter-apply');
+  function applyMatchFilter() {
+    const url = new URL(window.location.href);
+    const minRaw = matchMinInput ? matchMinInput.value.trim() : '';
+    const maxRaw = matchMaxInput ? matchMaxInput.value.trim() : '';
+    if (minRaw !== '' && !isNaN(parseFloat(minRaw))) {
+      url.searchParams.set('min_match', (parseFloat(minRaw) / 100).toString());
+    } else {
+      url.searchParams.delete('min_match');
+    }
+    if (maxRaw !== '' && !isNaN(parseFloat(maxRaw))) {
+      url.searchParams.set('max_match', (parseFloat(maxRaw) / 100).toString());
+    } else {
+      url.searchParams.delete('max_match');
+    }
+    url.searchParams.delete('page');
+    window.location.href = url.toString();
+  }
+  if (matchApplyBtn) {
+    matchApplyBtn.addEventListener('click', applyMatchFilter);
+  }
+  [matchMinInput, matchMaxInput].forEach(function(el) {
+    if (el) {
+      el.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyMatchFilter();
         }
       });
     }
