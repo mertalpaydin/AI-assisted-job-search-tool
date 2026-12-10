@@ -452,7 +452,7 @@ def screen_single_job(
     if not job.description:
         raise ValueError(f"Job {job_id} has no scraped description")
 
-    prompts = prompt_manager or PromptManager()
+    prompts = prompt_manager or PromptManager(screening_criteria=config.screening.criteria)
     system, user = prompts.format_screening_prompt(
         job_title=job.title or "",
         company_name=job.company_name,

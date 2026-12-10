@@ -80,13 +80,17 @@ def _coerce_keyword_list(value: Any) -> Any:
 class WideSearchConfig(BaseModel):
     """A second, broader search whose jobs are kept apart from the local ones.
 
-    Jobs found here are stored with search_scope='wide': details and language
-    detection run as usual, but they are never queued for automated screening.
-    They are listed on their own page in the Web UI. A job the local search
-    also finds belongs to the local scope.
+    Jobs found here are stored with search_scope='wide': details, language
+    detection and drive-time lookup run as usual. When auto_screen is False
+    they are screened only on demand from the Web UI; when auto_screen is True,
+    wide jobs discovered today that pass the auto_screen filters are queued for
+    automated screening alongside local jobs. They remain listed on their own
+    page in the Web UI. A job the local search also finds belongs to the local
+    scope.
     """
 
     enabled: bool = False
+    auto_screen: bool = False
     geo_id: str = "101282230"  # Germany
     name: str = "Germany"
     keywords: list[KeywordConfig] = []

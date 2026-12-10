@@ -309,15 +309,17 @@ class DetailsWorker:
             self._promoted_remote.add(job_id)
             logger.debug("Wide-search job {} is remote — moved to local scope", job_id)
 
-        # Wide-search jobs get a drive time and stop here: they are screened
-        # only on demand from the Web UI, never by the pipeline.
+        # Wide-search jobs always get a drive time. When wide.auto_screen is
+        # disabled they stop here (screened only on demand from the Web UI);
+        # when enabled they fall through to the same auto-screen gate below.
         if self._db.get_job_scope(job_id) == "wide":
             drive_time.ensure(
                 self._db, self._config.drive_time,
                 fields.get("location_key"), fields.get("formattedLocation"),
             )
-            logger.debug("Details saved for wide-search job {} (not queued for screening)", job_id)
-            return
+            if not self._config.search.wide.auto_screen:
+                logger.debug("Details saved for wide-search job {} (not queued for screening)", job_id)
+                return
 
         # Selective automated screening: German ads and small companies are
         # saved normally in the DB, but deferred from automated pipeline screening.

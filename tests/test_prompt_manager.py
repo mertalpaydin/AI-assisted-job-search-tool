@@ -99,6 +99,54 @@ class TestScreeningPrompt:
         assert "Yes" in user_yes
         assert "No" in user_no
 
+    def test_selection_thresholds_injected_from_criteria(self, config_dir: Path, tmp_path: Path) -> None:
+        from job_search.core.config import ScreeningCriteriaConfig
+
+        prompts_file = tmp_path / "prompts.yaml"
+        prompts_file.write_text(
+            "screening:\n"
+            "  system_prompt: |\n"
+            "    Thresholds:\n"
+            "    {selection_thresholds}\n"
+            "  user_prompt_template: 'Job: {job_title} CV: {cv_text}'\n",
+            encoding="utf-8",
+        )
+        criteria = ScreeningCriteriaConfig(
+            min_cv_match_score=0.65,
+            max_german_level="medium",
+            min_cv_match_score_by_archetype={"A": 0.55, "F": 0.55, "C": 0.75, "E": 0.85},
+        )
+        pm_with_criteria = PromptManager(
+            prompts_path=str(prompts_file),
+            cv_path=str(config_dir / "cv.yaml"),
+            screening_criteria=criteria,
+        )
+        system, _ = pm_with_criteria.format_screening_prompt("Lead", "Co", "Munich", False, "desc")
+        assert "{selection_thresholds}" not in system
+        assert 'max allowed is "medium"' in system
+        assert 'Rating "high" AUTO-ELIMINATES' in system
+        assert "Family A: >= 0.55" in system
+        assert "Family E: >= 0.85" in system
+        assert 'Unclassified ("none"): >= 0.65' in system
+
+    def test_selection_thresholds_fallback_when_criteria_is_none(self, config_dir: Path, tmp_path: Path) -> None:
+        prompts_file = tmp_path / "prompts.yaml"
+        prompts_file.write_text(
+            "screening:\n"
+            "  system_prompt: |\n"
+            "    Thresholds:\n"
+            "    {selection_thresholds}\n"
+            "  user_prompt_template: 'Job: {job_title} CV: {cv_text}'\n",
+            encoding="utf-8",
+        )
+        pm_no_criteria = PromptManager(
+            prompts_path=str(prompts_file),
+            cv_path=str(config_dir / "cv.yaml"),
+        )
+        system, _ = pm_no_criteria.format_screening_prompt("Lead", "Co", "Munich", False, "desc")
+        assert "{selection_thresholds}" not in system
+        assert "config.yaml" in system
+
 
 class TestCoverLetterPrompt:
     def test_returns_two_strings(self, pm: PromptManager) -> None:

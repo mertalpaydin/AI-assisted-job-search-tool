@@ -16,11 +16,13 @@ search:
       name: "Frankfurt am Main"
 
   # Germany-wide search (geo 101282230), kept apart from the local one above.
-  # Its jobs get details, language detection and a drive time from home, are
-  # listed under "Germany (wide)" in the Web UI, and are NEVER auto-screened
-  # (screen them on demand there). A job the local search also finds stays local.
+  # Its jobs get details, language detection and a drive time from home, and are
+  # listed under "Germany (wide)" in the Web UI. Set auto_screen: true to also
+  # auto-screen wide jobs scraped today that pass screening.auto_screen filters.
+  # A job the local search also finds stays local.
   wide:
     enabled: false
+    auto_screen: false
     geo_id: "101282230"
     name: "Germany"
     max_pages: 3   # per term unless the term sets its own

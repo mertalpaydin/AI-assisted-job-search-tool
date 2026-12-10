@@ -59,7 +59,9 @@ class BatchScreener:
         self._config = config
         self._db = db
         self._client = genai.Client(api_key=api_key)
-        self._prompts = prompt_manager or PromptManager()
+        self._prompts = prompt_manager or PromptManager(
+            screening_criteria=config.screening.criteria,
+        )
 
     # ------------------------------------------------------------------
     # Submit

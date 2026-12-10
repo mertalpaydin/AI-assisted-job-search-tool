@@ -263,14 +263,17 @@ _pipeline_stats_cache: dict[tuple, tuple[float, dict]] = {}
 _STATS_CACHE_TTL = 4.0  # seconds
 
 
-def _get_cached_pipeline_stats(db, days=None, cl_mode="auto", auto_screen_cfg=None, force=False):
+def _get_cached_pipeline_stats(db, days=None, cl_mode="auto", auto_screen_cfg=None, include_wide=False, force=False):
     now = time.monotonic()
-    key = (days, cl_mode, str(auto_screen_cfg))
+    key = (days, cl_mode, str(auto_screen_cfg), bool(include_wide))
     if not force and key in _pipeline_stats_cache:
         cached_time, cached_val = _pipeline_stats_cache[key]
         if now - cached_time < _STATS_CACHE_TTL:
             return cached_val
-    val = db.get_pipeline_stats(days=days, cl_mode=cl_mode, auto_screen_cfg=auto_screen_cfg)
+    val = db.get_pipeline_stats(
+        days=days, cl_mode=cl_mode, auto_screen_cfg=auto_screen_cfg,
+        include_wide=include_wide,
+    )
     _pipeline_stats_cache[key] = (now, val)
     return val
 
@@ -292,7 +295,11 @@ def index():
 
     stats = db.get_stats()
     auto_cfg = _config.screening.auto_screen if _config else None
-    pipeline_stats = _get_cached_pipeline_stats(db, days=days_val, cl_mode=get_cl_mode(), auto_screen_cfg=auto_cfg)
+    include_wide = _config.search.wide.auto_screen if _config else False
+    pipeline_stats = _get_cached_pipeline_stats(
+        db, days=days_val, cl_mode=get_cl_mode(),
+        auto_screen_cfg=auto_cfg, include_wide=include_wide,
+    )
     app_counts = db.get_application_counts(days=days_val)
     cl_mode = get_cl_mode()
     _APPROVAL_DAYS = 30
@@ -1761,7 +1768,10 @@ def runner_dashboard():
 
     session_saved = session_saved_at(_config.auth.session_file) if _config else None
     auto_cfg = _config.screening.auto_screen if _config else None
-    pipeline_stats = _get_cached_pipeline_stats(db, cl_mode=get_cl_mode(), auto_screen_cfg=auto_cfg)
+    include_wide = _config.search.wide.auto_screen if _config else False
+    pipeline_stats = _get_cached_pipeline_stats(
+        db, cl_mode=get_cl_mode(), auto_screen_cfg=auto_cfg, include_wide=include_wide,
+    )
     ext_in_process = _ext_runner_thread is not None and _ext_runner_thread.is_alive()
     return render_template(
         "runner.html",
@@ -1985,7 +1995,10 @@ def runner_status():
 
     db = get_db()
     auto_cfg = _config.screening.auto_screen if _config else None
-    pipeline_stats = _get_cached_pipeline_stats(db, cl_mode=get_cl_mode(), auto_screen_cfg=auto_cfg)
+    include_wide = _config.search.wide.auto_screen if _config else False
+    pipeline_stats = _get_cached_pipeline_stats(
+        db, cl_mode=get_cl_mode(), auto_screen_cfg=auto_cfg, include_wide=include_wide,
+    )
     return jsonify({
         "is_running": is_running,
         "pipeline_stats": pipeline_stats,

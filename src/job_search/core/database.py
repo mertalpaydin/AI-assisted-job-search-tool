@@ -1640,15 +1640,25 @@ class DatabaseManager:
         allow_unknown_size: bool = False,
         exclude_german: bool = True,
         german_ratio_threshold: float = 0.50,
+        include_wide: bool = False,
     ) -> list[int]:
-        # Wide-search jobs are never screened automatically; they are only
-        # screened on demand from the Web UI.
+        if include_wide:
+            # Forward-looking: include wide-search jobs scraped today alongside
+            # local jobs; older wide jobs remain on-demand only.
+            scope_cond = (
+                "(j.search_scope = 'local' OR "
+                "(j.search_scope = 'wide' AND date(j.created_at, 'localtime') = date('now', 'localtime')))"
+            )
+        else:
+            # Wide-search jobs are never screened automatically; they are only
+            # screened on demand from the Web UI.
+            scope_cond = "j.search_scope = 'local'"
         conditions = [
             "j.scraped = 1",
             "sr.id IS NULL",
             "j.prefilter_reason IS NULL",
             "j.batch_job_id IS NULL",
-            "j.search_scope = 'local'",
+            scope_cond,
         ]
         if auto_only:
             if exclude_german:
@@ -1982,7 +1992,8 @@ class DatabaseManager:
 
     def get_pipeline_stats(self, days: float | int | None = None,
                            cl_mode: str = "auto",
-                           auto_screen_cfg: Any = None) -> dict[str, Any]:
+                           auto_screen_cfg: Any = None,
+                           include_wide: bool = False) -> dict[str, Any]:
         """Detailed funnel counts at every pipeline stage, including error and pending sub-states.
 
         cl_mode mirrors get_jobs_pending_cover_letter: under "user_approval" a
@@ -1996,6 +2007,19 @@ class DatabaseManager:
             else:
                 where_date = f"AND j.created_at >= datetime('now', '-{int(days)} days')"
 
+        if include_wide:
+            scope_cond = (
+                "(search_scope = 'local' OR "
+                "(search_scope = 'wide' AND date(created_at, 'localtime') = date('now', 'localtime')))"
+            )
+            scope_cond_j = (
+                "(j.search_scope = 'local' OR "
+                "(j.search_scope = 'wide' AND date(j.created_at, 'localtime') = date('now', 'localtime')))"
+            )
+        else:
+            scope_cond = "search_scope = 'local'"
+            scope_cond_j = "j.search_scope = 'local'"
+
         with self._cursor() as cur:
             date_cond = where_date.replace("AND j.", "WHERE ") if where_date else ""
 
@@ -2007,7 +2031,7 @@ class DatabaseManager:
                     SUM(CASE WHEN scraped = -1 THEN 1 ELSE 0 END) AS details_error,
                     SUM(CASE WHEN is_selected = 1 THEN 1 ELSE 0 END) AS screen_pass,
                     SUM(CASE WHEN is_selected = 0 AND cv_match_score IS NOT NULL THEN 1 ELSE 0 END) AS screen_fail,
-                    SUM(CASE WHEN scraped = 1 AND cv_match_score IS NULL AND prefilter_reason IS NULL AND batch_job_id IS NULL AND search_scope = 'local' THEN 1 ELSE 0 END) AS screen_pending,
+                    SUM(CASE WHEN scraped = 1 AND cv_match_score IS NULL AND prefilter_reason IS NULL AND batch_job_id IS NULL AND {scope_cond} THEN 1 ELSE 0 END) AS screen_pending,
                     SUM(CASE WHEN batch_job_id IS NOT NULL AND cv_match_score IS NULL THEN 1 ELSE 0 END) AS screen_in_flight,
                     SUM(CASE WHEN prefilter_reason IS NOT NULL THEN 1 ELSE 0 END) AS prefiltered_total,
                     SUM(CASE WHEN application_status = 'expired' THEN 1 ELSE 0 END) AS expired_count,
@@ -2098,7 +2122,7 @@ class DatabaseManager:
                     SELECT COUNT(*) FROM jobs j
                     WHERE j.scraped = 1 AND j.cv_match_score IS NULL
                       AND j.prefilter_reason IS NULL AND j.batch_job_id IS NULL
-                      AND j.search_scope = 'local'
+                      AND {scope_cond_j}
                       AND {auto_cond} {where_date}
                 """)
                 screen_pending_auto = cur.fetchone()[0] or 0

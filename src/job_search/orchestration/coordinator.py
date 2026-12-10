@@ -86,7 +86,11 @@ class JobSearchCoordinator:
         self._secrets = load_secrets()
         self._db = DatabaseManager(config.database.path)
         self._shutdown = ShutdownCoordinator(stop_file=config.execution.stop_file)
-        self._state = StateManager(self._db, auto_screen_cfg=config.screening.auto_screen)
+        self._state = StateManager(
+            self._db,
+            auto_screen_cfg=config.screening.auto_screen,
+            include_wide=config.search.wide.auto_screen,
+        )
         self._interactive = interactive
         self._origin = origin
         if max_runtime_hours is not None:
@@ -173,6 +177,7 @@ class JobSearchCoordinator:
                 queues,
                 cl_mode=self._config.cover_letter.mode,
                 auto_screen_cfg=self._config.screening.auto_screen,
+                include_wide=self._config.search.wide.auto_screen,
             )
 
         if "details" in self._stages:
@@ -243,6 +248,7 @@ class JobSearchCoordinator:
         self._state.log_stats(
             cl_mode=self._config.cover_letter.mode,
             auto_screen_cfg=self._config.screening.auto_screen,
+            include_wide=self._config.search.wide.auto_screen,
         )
 
     def _snapshot_after_run(self) -> None:
@@ -368,6 +374,7 @@ class JobSearchCoordinator:
 
     def _get_pipeline_pending_screening(self) -> list[int]:
         auto_cfg = self._config.screening.auto_screen
+        include_wide = self._config.search.wide.auto_screen
         if auto_cfg and auto_cfg.enabled:
             return self._db.get_jobs_pending_screening(
                 auto_only=True,
@@ -375,8 +382,11 @@ class JobSearchCoordinator:
                 allow_unknown_size=auto_cfg.allow_unknown_size,
                 exclude_german=auto_cfg.exclude_fully_german,
                 german_ratio_threshold=auto_cfg.german_ratio_threshold,
+                include_wide=include_wide,
             )
-        return self._db.get_jobs_pending_screening(auto_only=False)
+        return self._db.get_jobs_pending_screening(
+            auto_only=False, include_wide=include_wide,
+        )
 
     def _start_workers(self) -> None:
         cfg = self._config
@@ -387,7 +397,7 @@ class JobSearchCoordinator:
             self._start_web_ui()
 
         # --- Prompt manager (shared by screening and cover letter workers) ---
-        prompt_manager = PromptManager()
+        prompt_manager = PromptManager(screening_criteria=cfg.screening.criteria)
 
         # --- LinkedIn auth (needed for scraping & clean stages) ---
         session = None

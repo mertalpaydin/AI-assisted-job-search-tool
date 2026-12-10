@@ -35,12 +35,14 @@ class PromptManager:
         cv_path: str = "config/cv.yaml",
         draft_cover_letter_path: str = "config/cover_letter_draft.txt",
         narrative_path: str = "config/narrative.yaml",
+        screening_criteria: Any = None,
     ) -> None:
         self._prompts = self._load_yaml(prompts_path)
         self._cv = self._load_yaml(cv_path)
         self._narrative = self._load_optional_yaml(narrative_path)
         self._cv_text = self._render_cv_text()
         self._draft_cover_letter = self._load_draft(draft_cover_letter_path)
+        self._screening_criteria = screening_criteria
 
     @staticmethod
     def _load_draft(path: str) -> str:
@@ -191,6 +193,48 @@ class PromptManager:
             out += f"\nProjects: {projects}"
         return out
 
+    @staticmethod
+    def _render_selection_thresholds(criteria: Any) -> str:
+        """Render active selection thresholds from config.yaml for the screener prompt."""
+        if criteria is None:
+            return (
+                "Downstream selection thresholds are configured in config.yaml "
+                "(exceeding max_german_level auto-eliminates the job regardless of "
+                "cv_match_score; each role family has its own minimum cv_match_score)."
+            )
+
+        levels = ("none", "low", "medium", "high")
+        max_german = str(getattr(criteria, "max_german_level", "medium")).strip().lower()
+        if max_german not in levels:
+            max_german = "medium"
+        max_idx = levels.index(max_german)
+        allowed = ", ".join(levels[: max_idx + 1])
+        eliminated = [lvl for lvl in levels[max_idx + 1 :]]
+
+        lines: list[str] = []
+        if eliminated:
+            elim_str = " or ".join(f'"{lvl}"' for lvl in eliminated)
+            lines.append(
+                f'- German requirement cutoff: max allowed is "{max_german}" '
+                f"(passes: {allowed}). Rating {elim_str} AUTO-ELIMINATES the job "
+                f"regardless of cv_match_score."
+            )
+        else:
+            lines.append(
+                '- German requirement cutoff: all levels ("none" through "high") are allowed.'
+            )
+
+        default_min = float(getattr(criteria, "min_cv_match_score", 0.65))
+        overrides_raw = getattr(criteria, "min_cv_match_score_by_archetype", None) or {}
+        overrides = {str(k).strip().upper(): float(v) for k, v in overrides_raw.items()}
+
+        lines.append("- Minimum cv_match_score required for selection by archetype:")
+        for family in ("A", "B", "C", "D", "E", "F"):
+            bar = overrides.get(family, default_min)
+            lines.append(f"    * Family {family}: >= {bar:.2f}")
+        lines.append(f'    * Unclassified ("none"): >= {default_min:.2f}')
+        return "\n".join(lines)
+
     def format_screening_prompt(
         self,
         job_title: str,
@@ -203,6 +247,7 @@ class PromptManager:
         job_functions: str | None = None,
         industries: str | None = None,
         company_staff_count: int | None = None,
+        screening_criteria: Any = None,
     ) -> tuple[str, str]:
         """Return (system_prompt, user_prompt) for the screening task.
 
@@ -212,6 +257,12 @@ class PromptManager:
         """
         cfg = self._prompts["screening"]
         system = cfg["system_prompt"].strip()
+        if "{selection_thresholds}" in system:
+            criteria = screening_criteria if screening_criteria is not None else self._screening_criteria
+            system = system.replace(
+                "{selection_thresholds}",
+                self._render_selection_thresholds(criteria),
+            )
         user = cfg["user_prompt_template"].format(
             cv_text=self._cv_text,
             job_title=job_title or "",

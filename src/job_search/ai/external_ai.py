@@ -46,6 +46,7 @@ def screen_external_job(
         job_description=job_dict.get("description", ""),
         employment_status="Full-time",
         experience_level="Mid-Senior",
+        screening_criteria=cfg.screening.criteria,
     )
 
     model_name = cfg.screening.gemini.model

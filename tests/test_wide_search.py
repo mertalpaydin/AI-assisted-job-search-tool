@@ -148,6 +148,49 @@ class TestDatabaseScope:
         _scraped(db, 11, "wide")
         assert db.get_pipeline_stats()["screen_pending"] == 1
 
+    def test_include_wide_only_screens_todays_wide_jobs(self, db: DatabaseManager) -> None:
+        _scraped(db, 100, "local")
+        _scraped(db, 101, "wide")  # today, eligible
+        _scraped(db, 102, "wide")  # yesterday, eligible -> excluded
+        _scraped(db, 103, "wide")  # today, German -> excluded by auto_only
+        with db._cursor() as cur:
+            cur.execute(
+                "UPDATE jobs SET company_staff_count = 500, detected_language = 'en', "
+                "german_stopword_ratio = 0.0 WHERE job_id IN (100, 101, 102)"
+            )
+            cur.execute(
+                "UPDATE jobs SET company_staff_count = 500, detected_language = 'de', "
+                "german_stopword_ratio = 0.8 WHERE job_id = 103"
+            )
+            cur.execute(
+                "UPDATE jobs SET created_at = datetime('now', '-2 days') WHERE job_id IN (100, 102)"
+            )
+        # Local old job (100) + today's eligible wide job (101) pass; old wide (102) and German wide (103) do not.
+        pending = db.get_jobs_pending_screening(auto_only=True, include_wide=True)
+        assert set(pending) == {100, 101}
+        # Without include_wide, only local job (100) is pending.
+        assert db.get_jobs_pending_screening(auto_only=True, include_wide=False) == [100]
+
+    def test_pipeline_stats_include_wide_only_counts_todays_wide_jobs(self, db: DatabaseManager) -> None:
+        _scraped(db, 110, "local")
+        _scraped(db, 111, "wide")  # today, eligible
+        _scraped(db, 112, "wide")  # old, eligible -> excluded
+        with db._cursor() as cur:
+            cur.execute(
+                "UPDATE jobs SET company_staff_count = 500, detected_language = 'en', "
+                "german_stopword_ratio = 0.0 WHERE job_id IN (110, 111, 112)"
+            )
+            cur.execute(
+                "UPDATE jobs SET created_at = datetime('now', '-2 days') WHERE job_id = 112"
+            )
+        stats_local = db.get_pipeline_stats(include_wide=False)
+        assert stats_local["screen_pending"] == 1
+        assert stats_local["screen_pending_auto"] == 1
+
+        stats_wide = db.get_pipeline_stats(include_wide=True)
+        assert stats_wide["screen_pending"] == 2
+        assert stats_wide["screen_pending_auto"] == 2
+
     def test_lists_are_scoped(self, db: DatabaseManager) -> None:
         _scraped(db, 20, "local", title="Local Job")
         _scraped(db, 21, "wide", title="Wide Job")
@@ -253,6 +296,38 @@ class TestDetailsWide:
         w, screening_q = self._worker(db)
         w._fetch_and_save(61)
         assert screening_q.get_nowait() == 61
+
+    def test_wide_job_queued_when_auto_screen_enabled_and_eligible(self, db, monkeypatch) -> None:
+        calls = []
+        fields = self._fields("Munich, Bavaria, Germany")
+        fields["company_staff_count"] = 500
+        monkeypatch.setattr(details_mod, "fetch_job_details", lambda *a, **k: fields)
+        monkeypatch.setattr(details_mod.drive_time, "ensure", lambda *a, **k: calls.append(a[2]))
+        db.insert_job(62, "Procurement", "101282230", scope="wide")
+        cfg = _config(enabled=True, auto_screen=True)
+        cfg.screening.auto_screen.enabled = True
+        screening_q: queue.Queue = queue.Queue()
+        w = details_mod.DetailsWorker(cfg, MagicMock(cookies=MagicMock(get=lambda *_: "x")), db,
+                                      MagicMock(), queue.Queue(), screening_q)
+        w._fetch_and_save(62)
+        assert calls == ["munich|bavaria"]
+        assert screening_q.get_nowait() == 62
+
+    def test_wide_job_deferred_when_auto_screen_enabled_but_ineligible(self, db, monkeypatch) -> None:
+        calls = []
+        fields = self._fields("Hamburg, Germany")
+        fields["company_staff_count"] = 25  # below mid (201+)
+        monkeypatch.setattr(details_mod, "fetch_job_details", lambda *a, **k: fields)
+        monkeypatch.setattr(details_mod.drive_time, "ensure", lambda *a, **k: calls.append(a[2]))
+        db.insert_job(63, "Procurement", "101282230", scope="wide")
+        cfg = _config(enabled=True, auto_screen=True)
+        cfg.screening.auto_screen.enabled = True
+        screening_q: queue.Queue = queue.Queue()
+        w = details_mod.DetailsWorker(cfg, MagicMock(cookies=MagicMock(get=lambda *_: "x")), db,
+                                      MagicMock(), queue.Queue(), screening_q)
+        w._fetch_and_save(63)
+        assert calls == ["hamburg"]
+        assert screening_q.empty()
 
 
 # ---------------------------------------------------------------------------

@@ -73,9 +73,15 @@ class StateManager:
     Manages pipeline state: resume from checkpoint and no-new-jobs detection.
     """
 
-    def __init__(self, db: DatabaseManager, auto_screen_cfg=None) -> None:
+    def __init__(
+        self,
+        db: DatabaseManager,
+        auto_screen_cfg=None,
+        include_wide: bool = False,
+    ) -> None:
         self._db = db
         self._auto_screen_cfg = auto_screen_cfg
+        self._include_wide = include_wide
         self._last_new_job_time: float = time.monotonic()
         self._lock = threading.Lock()
 
@@ -92,6 +98,7 @@ class StateManager:
         queues: PipelineQueues,
         cl_mode: str = "auto",
         auto_screen_cfg=None,
+        include_wide: bool | None = None,
     ) -> None:
         """
         Populate queues from the database for jobs that were interrupted
@@ -102,6 +109,9 @@ class StateManager:
         if auto_screen_cfg is not None:
             self._auto_screen_cfg = auto_screen_cfg
         auto_cfg = auto_screen_cfg if auto_screen_cfg is not None else self._auto_screen_cfg
+        if include_wide is not None:
+            self._include_wide = include_wide
+        wide_flag = include_wide if include_wide is not None else self._include_wide
 
         pending_details = self._db.get_jobs_pending_details()
         if auto_cfg and auto_cfg.enabled:
@@ -111,9 +121,13 @@ class StateManager:
                 allow_unknown_size=auto_cfg.allow_unknown_size,
                 exclude_german=auto_cfg.exclude_fully_german,
                 german_ratio_threshold=auto_cfg.german_ratio_threshold,
+                include_wide=wide_flag,
             )
         else:
-            pending_screening = self._db.get_jobs_pending_screening(auto_only=False)
+            pending_screening = self._db.get_jobs_pending_screening(
+                auto_only=False,
+                include_wide=wide_flag,
+            )
 
         pending_cover_letters = self._db.get_jobs_pending_cover_letter(mode=cl_mode)
 
@@ -136,12 +150,20 @@ class StateManager:
             len(pending_cover_letters),
         )
 
-    def log_stats(self, cl_mode: str = "auto", auto_screen_cfg=None) -> None:
+    def log_stats(
+        self,
+        cl_mode: str = "auto",
+        auto_screen_cfg=None,
+        include_wide: bool | None = None,
+    ) -> None:
         # Report outstanding work, mirroring the web UI's Pipeline Runner tab.
         # Immediate action items are logged under 'Pending', while bypassed and
         # deferred holdings are logged separately under 'Cumulative'.
         cfg = auto_screen_cfg if auto_screen_cfg is not None else self._auto_screen_cfg
-        stats = self._db.get_pipeline_stats(cl_mode=cl_mode, auto_screen_cfg=cfg)
+        wide_flag = include_wide if include_wide is not None else self._include_wide
+        stats = self._db.get_pipeline_stats(
+            cl_mode=cl_mode, auto_screen_cfg=cfg, include_wide=wide_flag,
+        )
         errors = stats["details_error"] + stats["screened_error"] + stats["cl_error"]
         logger.info(
             "Pending — details: {} | to be screened: {} | cover letters: {} | errors: {} | "
