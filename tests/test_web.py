@@ -855,6 +855,19 @@ def test_to_apply_status_filter_and_cl_approve(client, db):
     assert job.application_status == "to_apply"
 
 
+def test_sidebar_status_links_global_except_pending(client):
+    """Sidebar To Apply/Applied/Skipped/Expired always point to /jobs/all; Pending stays scoped."""
+    for page, expected_pending in [
+        ("/jobs", "/jobs?status=pending"),
+        ("/jobs/all", "/jobs/all?status=pending"),
+        ("/wide", "/wide?status=pending"),
+    ]:
+        html = client.get(page).get_data(as_text=True)
+        assert f'href="{expected_pending}"' in html
+        for st in ("to_apply", "applied", "skipped", "expired"):
+            assert f'href="/jobs/all?status={st}"' in html
+
+
 def test_match_score_min_max_filter_across_job_pages(client, db):
     """Match (%) min/max filter works on /jobs, /jobs/all, and /wide."""
     for offset, scope in ((0, "local"), (10, "wide")):
