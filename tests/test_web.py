@@ -868,6 +868,33 @@ def test_sidebar_status_links_global_except_pending(client):
             assert f'href="/jobs/all?status={st}"' in html
 
 
+def test_selected_jobs_search_area_filter(client, db):
+    """Selected Jobs (/jobs) exposes Search area dropdown and filters local / wide / all."""
+    db.insert_job(993001, keyword="procurement", location_id="90009714", scope="local")
+    db.update_job_details(993001, {"title": "Local Selected Role", "company_name": "LocalCo"})
+    db.save_screening_result(993001, ScreeningResult(0.85, "none", True, "great", archetype="A"))
+
+    db.insert_job(993002, keyword="procurement", location_id="101282230", scope="wide")
+    db.update_job_details(993002, {"title": "Wide Selected Role", "company_name": "WideCo"})
+    db.save_screening_result(993002, ScreeningResult(0.85, "none", True, "great", archetype="A"))
+
+    # Default (/jobs) is local only and renders the Search area dropdown
+    html_local = client.get("/jobs").get_data(as_text=True)
+    assert "Search area:" in html_local
+    assert "Local Selected Role" in html_local
+    assert "Wide Selected Role" not in html_local
+
+    # area=wide shows only selected wide jobs
+    html_wide = client.get("/jobs?area=wide").get_data(as_text=True)
+    assert "Wide Selected Role" in html_wide
+    assert "Local Selected Role" not in html_wide
+
+    # area=all shows both selected local and selected wide jobs
+    html_all = client.get("/jobs?area=all").get_data(as_text=True)
+    assert "Local Selected Role" in html_all
+    assert "Wide Selected Role" in html_all
+
+
 def test_match_score_min_max_filter_across_job_pages(client, db):
     """Match (%) min/max filter works on /jobs, /jobs/all, and /wide."""
     for offset, scope in ((0, "local"), (10, "wide")):

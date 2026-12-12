@@ -69,7 +69,7 @@
     {{ page_title if page_title else ("All Scraped Jobs" if show_all else "Selected Jobs") }}
     <span class="badge bg-secondary ms-2">{{ total }}</span>
   </h4>
-  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or max_match|default('') or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or min_drive|default('') or current_sort2|default('') or current_sort3|default('') or (search_area and (search_area != 'all' if not is_unscreened else search_area != 'local')) or include_expired %}
+  {% if status_filter or search_query or remote_filter or potentially_remote_filter or cl_filter or min_match or max_match|default('') or date_from or date_to or exclude_companies or include_companies or keyword_filter or german_filter or (screened_filter and not is_unscreened) or language_filter or selected_filter or max_drive or min_drive|default('') or current_sort2|default('') or current_sort3|default('') or (search_area and (search_area != 'all' if (show_all and not is_unscreened) else search_area != 'local')) or include_expired %}
   <a href="{{ current_base }}" class="btn btn-sm btn-outline-secondary">
     <i class="bi bi-x me-1"></i>Clear all filters
   </a>
@@ -123,9 +123,9 @@
   </a>
   {% endif %}
 
-  {# Search area: which search found the job (All Jobs only) #}
+  {# Search area: which search found the job #}
   {% if search_area %}
-  {% set default_area = 'local' if is_unscreened else 'all' %}
+  {% set default_area = 'all' if (show_all and not is_unscreened) else 'local' %}
   <div class="dropdown">
     <button class="btn btn-sm {% if search_area != default_area %}btn-success{% else %}btn-outline-secondary{% endif %} dropdown-toggle"
             type="button" data-bs-toggle="dropdown" aria-expanded="false">

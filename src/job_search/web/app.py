@@ -379,6 +379,13 @@ def _get_sort_params() -> tuple[str, str, str, str, str, str]:
 @app.route("/jobs")
 def jobs():
     db = get_db()
+    area = request.args.get("area", "local").strip()
+    scope = area if area in _SEARCH_AREAS else "local"
+    show_drive = scope != "local"
+    max_drive_param = request.args.get("md", "").strip() if show_drive else ""
+    min_drive_param = request.args.get("mind", "").strip() if show_drive else ""
+    max_drive_val = _parse_drive_hours(max_drive_param)
+    min_drive_val = _parse_drive_hours(min_drive_param)
     status_filter  = request.args.get("status", "")
     sort_by, sort_dir, sort2, dir2, sort3, dir3 = _get_sort_params()
     search         = request.args.get("search", "").strip()
@@ -421,6 +428,9 @@ def jobs():
         prefilter_filter=prefilter_filter,
         size_filter=size_filter,
         language_filter=language_filter,
+        scope=scope,
+        max_drive_minutes=max_drive_val,
+        min_drive_minutes=min_drive_val,
     )
     job_list, total = db.get_selected_jobs(
         sort_by=sort_by, sort_dir=sort_dir,
@@ -441,6 +451,9 @@ def jobs():
         prefilter_filter=prefilter_filter,
         size_filter=size_filter,
         language_filter=language_filter,
+        scope=scope,
+        max_drive_minutes=max_drive_val,
+        min_drive_minutes=min_drive_val,
         secondary_sort_by=sort2 or None,
         secondary_sort_dir=dir2,
         tertiary_sort_by=sort3 or None,
@@ -452,6 +465,8 @@ def jobs():
     return render_template(
         "jobs.html", jobs=job_list, status_filter=status_filter,
         statuses=APPLICATION_STATUSES, show_all=False,
+        show_drive=show_drive, max_drive=max_drive_param, min_drive=min_drive_param,
+        search_area=scope, search_area_names=_search_area_names(),
         current_sort=sort_by, current_dir=sort_dir,
         current_sort2=sort2, current_dir2=dir2,
         current_sort3=sort3, current_dir3=dir3,

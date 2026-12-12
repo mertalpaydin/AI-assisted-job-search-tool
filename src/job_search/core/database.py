@@ -2565,6 +2565,8 @@ class DatabaseManager:
         size_filter: str = "",
         language_filter: str = "",
         scope: str = "local",
+        max_drive_minutes: int | None = None,
+        min_drive_minutes: int | None = None,
         potentially_remote_filter: str = "",
         secondary_sort_by: str | None = None,
         secondary_sort_dir: str = "asc",
@@ -2584,8 +2586,19 @@ class DatabaseManager:
             tertiary_sort_dir=tertiary_sort_dir,
         )
 
-        conditions: list[str] = ["j.is_selected = 1", "j.search_scope = ?"]
-        params: list = [scope]
+        conditions: list[str] = ["j.is_selected = 1"]
+        params: list = []
+        if scope != "all":
+            conditions.append("j.search_scope = ?")
+            params.append(scope)
+
+        if max_drive_minutes is not None:
+            conditions.append("(dt.minutes IS NULL OR dt.minutes <= ?)")
+            params.append(max_drive_minutes)
+
+        if min_drive_minutes is not None:
+            conditions.append("dt.minutes >= ?")
+            params.append(min_drive_minutes)
 
         if min_match is not None:
             conditions.append("j.cv_match_score >= ?")
@@ -2687,9 +2700,15 @@ class DatabaseManager:
         with self._cursor() as cur:
             cl_join = "LEFT JOIN cover_letters cl ON j.job_id = cl.job_id AND cl.generation_status = 1"
             count_join = cl_join if cl_ready else ""
+            dt_join = (
+                "LEFT JOIN drive_times dt ON dt.city_key = j.location_key"
+                if (max_drive_minutes is not None or min_drive_minutes is not None)
+                else ""
+            )
             cur.execute(f"""
                 SELECT COUNT(*) FROM jobs j
                 {count_join}
+                {dt_join}
                 WHERE {where}
             """, params)
             total: int = cur.fetchone()[0]
